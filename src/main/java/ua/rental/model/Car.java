@@ -4,7 +4,7 @@ import java.util.Objects;
 
 import ua.rental.util.RentalUtils;
 
-public class Car {
+public class Car implements Comparable<Car> {
     private String licensePlate;
     private String model;
     private int year;
@@ -76,4 +76,8 @@ public class Car {
             + "\nyear: " + year + "\nmileage: " + mileage + "\nstatus: " + status;
     }
 
+    @Override 
+    public int compareTo(Car car) {
+        return this.licensePlate.compareTo(car.licensePlate);
+    }
 }

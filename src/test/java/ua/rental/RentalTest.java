@@ -8,8 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,9 +27,13 @@ import ua.rental.model.Branch;
 import ua.rental.model.Car;
 import ua.rental.model.CarStatus;
 import ua.rental.model.Customer;
+import ua.rental.model.Payment;
 import ua.rental.model.PaymentMethod;
 import ua.rental.model.Rental;
+import ua.rental.repository.CarRepository;
 import ua.rental.repository.GenericRepository;
+import ua.rental.repository.PaymentRepository;
+import ua.rental.repository.SortOrder;
 import ua.rental.util.CarLoader;
 import ua.rental.util.RentalUtils;
 
@@ -221,5 +232,277 @@ class RentalTest {
         GenericRepository<Car> carRepo = new GenericRepository<>("CarRepository", car -> car.getLicensePlate());
 
         assertThrows(IllegalArgumentException.class, () -> carRepo.add(null));
+    }
+
+
+    private Payment createPayment(
+        String paymentId,
+        String licensePlate,
+        String driverLicense,
+        String lastName,
+        double amount,
+        LocalDate paymentDate,
+        PaymentMethod method
+    ) {
+        Car car = Car.of(licensePlate, "Toyota Corolla", 2021, 30000, CarStatus.AVAILABLE);
+        Customer customer = new Customer(driverLicense, "Ivan", lastName, LocalDate.of(1995, 5, 15));
+        Branch branch = new Branch("Kyiv-Central", "Kyiv, Vokzalna Square 1");
+        Rental rental = Rental.of(car, customer, branch, paymentDate.minusDays(2), paymentDate.plusDays(3));
+        return new Payment(paymentId, rental, amount, paymentDate, method);
+    }
+
+    @Test
+    @DisplayName("Should sort Car objects in natural order using Collections.sort")
+    void shouldSortCarsInNaturalOrderWithCollectionsSort() {
+        Car carC = Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED);
+        Car carA = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+        Car carB = Car.of("BC9012EX", "Volkswagen Golf", 2022, 28500, CarStatus.MAINTENANCE);
+
+        List<Car> cars = new ArrayList<>(List.of(carC, carA, carB));
+        Collections.sort(cars);
+
+        assertEquals(List.of(carA, carB, carC), cars);
+    }
+
+    @Test
+    @DisplayName("Should sort Payment objects in natural order using Collections.sort")
+    void shouldSortPaymentsInNaturalOrderWithCollectionsSort() {
+        Payment p3 = createPayment("PAY-003", "AA1234BC", "DL111111", "Shevchenko", 1500.0, LocalDate.of(2026, 5, 10), PaymentMethod.CASH);
+        Payment p1 = createPayment("PAY-001", "BC9012EX", "DL222222", "Franko", 1200.0, LocalDate.of(2026, 5, 12), PaymentMethod.CREDIT_CARD);
+        Payment p2 = createPayment("PAY-002", "KA5678CB", "DL333333", "Ukrainka", 1800.0, LocalDate.of(2026, 5, 11), PaymentMethod.ONLINE);
+
+        List<Payment> payments = new ArrayList<>(List.of(p3, p1, p2));
+        Collections.sort(payments);
+
+        assertEquals(List.of(p1, p2, p3), payments);
+    }
+
+    @Test
+    @DisplayName("Should order elements with equal first key by second key in multi-level comparator")
+    void shouldOrderBySecondKeyWhenFirstKeyIsEqual() {
+        CarRepository carRepo = new CarRepository();
+        Car car2021HighMileage = Car.of("AX6789KM", "Renault Megane", 2021, 89000, CarStatus.AVAILABLE);
+        Car car2021LowMileage = Car.of("CE7592BD", "Toyota Camry", 2021, 18000, CarStatus.AVAILABLE);
+        Car car2021MidMileage = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+        Car car2023 = Car.of("BH7890OE", "Hyundai Tucson", 2023, 15200, CarStatus.AVAILABLE);
+
+        carRepo.addAll(List.of(car2021HighMileage, car2021LowMileage, car2021MidMileage, car2023));
+
+        List<Car> sortedCars = carRepo.findAllSortedByYearThenMileage();
+        assertEquals(List.of(car2023, car2021LowMileage, car2021MidMileage, car2021HighMileage), sortedCars);
+
+        CarRepository statusRepo = new CarRepository();
+        Car avail2020 = Car.of("AA1111AA", "Toyota RAV4", 2020, 40000, CarStatus.AVAILABLE);
+        Car avail2023 = Car.of("AA2222AA", "Hyundai Tucson", 2023, 15000, CarStatus.AVAILABLE);
+        Car rented2022 = Car.of("BB1111BB", "Skoda Octavia", 2022, 50000, CarStatus.RENTED);
+        statusRepo.addAll(List.of(rented2022, avail2020, avail2023));
+        assertEquals(List.of(avail2023, avail2020, rented2022), statusRepo.findAllSortedByStatusThenYear());
+
+        PaymentRepository paymentRepo = new PaymentRepository();
+        LocalDate sameDate = LocalDate.of(2026, 6, 15);
+        Payment pSameDateHigh = createPayment("PAY-001", "AA1234BC", "DL111111", "Shevchenko", 2500.0, sameDate, PaymentMethod.CASH);
+        Payment pSameDateLow = createPayment("PAY-002", "BC9012EX", "DL222222", "Franko", 1100.0, sameDate, PaymentMethod.CREDIT_CARD);
+        Payment pNewerDate = createPayment("PAY-003", "KA5678CB", "DL333333", "Ukrainka", 3000.0, sameDate.plusDays(5), PaymentMethod.ONLINE);
+
+        paymentRepo.addAll(List.of(pSameDateHigh, pSameDateLow, pNewerDate));
+
+        List<Payment> sortedPayments = paymentRepo.findAllSortedByDateThenAmount();
+        assertEquals(List.of(pNewerDate, pSameDateLow, pSameDateHigh), sortedPayments);
+    }
+
+    @Test
+    @DisplayName("Should return mutually reversed lists for findAllSortedByIdentity in ASC and DESC")
+    void shouldReturnMutuallyReversedListsForAscAndDescIdentitySort() {
+        CarRepository carRepo = new CarRepository();
+        Car car1 = Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED);
+        Car car2 = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+        Car car3 = Car.of("CE7592BD", "Toyota Camry", 2021, 18000, CarStatus.AVAILABLE);
+        Car car4 = Car.of("BC9012EX", "Volkswagen Golf", 2022, 28500, CarStatus.MAINTENANCE);
+        carRepo.addAll(List.of(car1, car2, car3, car4));
+
+        List<Car> asc = carRepo.findAllSortedByIdentity(SortOrder.ASC);
+        List<Car> desc = carRepo.findAllSortedByIdentity(SortOrder.DESC);
+
+        assertEquals(List.of(car2, car4, car3, car1), asc);
+        assertEquals(asc, desc.reversed());
+        assertEquals(desc, asc.reversed());
+    }
+
+    @Test
+    @DisplayName("Should sort payments correctly when amount difference is less than one")
+    void shouldSortPaymentsWithAmountDifferenceLessThanOne() {
+        PaymentRepository paymentRepo = new PaymentRepository();
+        Payment pHigh = createPayment("PAY-001", "AA1234BC", "DL111111", "Shevchenko", 100.75, LocalDate.of(2026, 6, 1), PaymentMethod.CASH);
+        Payment pLow = createPayment("PAY-002", "BC9012EX", "DL222222", "Franko", 100.20, LocalDate.of(2026, 6, 2), PaymentMethod.CREDIT_CARD);
+        Payment pMid = createPayment("PAY-003", "KA5678CB", "DL333333", "Ukrainka", 100.50, LocalDate.of(2026, 6, 3), PaymentMethod.ONLINE);
+
+        paymentRepo.addAll(List.of(pHigh, pLow, pMid));
+
+        List<Payment> sorted = paymentRepo.findAllSortedByAmount();
+        assertEquals(List.of(pLow, pMid, pHigh), sorted);
+    }
+
+    @Test
+    @DisplayName("Should treat distinct objects with equal comparator key as duplicates in TreeSet inconsistent with equals")
+    void shouldDropDuplicateInTreeSetWithComparatorInconsistentWithEquals() {
+        Car car1 = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+        Car car2 = Car.of("AX6789KM", "Renault Megane", 2021, 89000, CarStatus.AVAILABLE);
+
+        assertFalse(car1.equals(car2));
+
+        Comparator<Car> byYearOnly = Comparator.comparingInt(Car::getYear);
+        Set<Car> treeSet = new TreeSet<>(byYearOnly);
+
+        assertTrue(treeSet.add(car1));
+        assertFalse(treeSet.add(car2));
+        assertEquals(1, treeSet.size());
+        assertTrue(treeSet.contains(car2));
+    }
+
+    @Test
+    @DisplayName("Should find expected cars across model, year range, and two-condition searches")
+    void shouldFindCarsMatchingAllCarRepositorySearchMethods() {
+        CarRepository carRepo = new CarRepository();
+        Car toyota2021 = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+        Car toyota2022 = Car.of("CE7592BD", "Toyota Camry", 2022, 18000, CarStatus.AVAILABLE);
+        Car skoda2019 = Car.of("KA5678CB", "Skoda Octavia", 2019, 30000, CarStatus.RENTED);
+        Car hyundai2023 = Car.of("BH7890OE", "Hyundai Tucson", 2023, 15200, CarStatus.AVAILABLE);
+        Car renault2021HighMileage = Car.of("AX6789KM", "Renault Megane", 2021, 89000, CarStatus.AVAILABLE);
+
+        carRepo.addAll(List.of(toyota2021, toyota2022, skoda2019, hyundai2023, renault2021HighMileage));
+
+        List<Car> toyotas = carRepo.findByModelContaining("  toyota ");
+        assertEquals(2, toyotas.size());
+        assertTrue(toyotas.containsAll(List.of(toyota2021, toyota2022)));
+
+        List<Car> newestInRange = carRepo.findTopNewestByYearRange(2020, 2022, 2);
+        assertEquals(2, newestInRange.size());
+        assertEquals(toyota2022, newestInRange.get(0));
+        assertFalse(newestInRange.contains(skoda2019));
+        assertFalse(newestInRange.contains(hyundai2023));
+
+        List<Car> availableLowMileage = carRepo.findByStatusAndMaxMileage(CarStatus.AVAILABLE, 50000);
+        assertEquals(3, availableLowMileage.size());
+        assertTrue(availableLowMileage.containsAll(List.of(toyota2021, toyota2022, hyundai2023)));
+        assertFalse(availableLowMileage.contains(skoda2019));
+        assertFalse(availableLowMileage.contains(renault2021HighMileage));
+    }
+
+    @Test
+    @DisplayName("Should find expected payments across license, amount range, and two-condition method and date searches")
+    void shouldFindPaymentsMatchingAllPaymentRepositorySearchMethods() {
+        PaymentRepository paymentRepo = new PaymentRepository();
+        LocalDate targetDate = LocalDate.of(2026, 6, 3);
+        Payment pBelow = createPayment("PAY-001", "AA1234BC", "DL111111", "Shevchenko", 999.99, targetDate, PaymentMethod.CASH);
+        Payment pMinBoundary = createPayment("PAY-002", "BC9012EX", "DL222222", "Franko", 1000.00, LocalDate.of(2026, 6, 2), PaymentMethod.CREDIT_CARD);
+        Payment pInside = createPayment("PAY-003", "KA5678CB", "DL111111", "Shevchenko", 1500.50, targetDate, PaymentMethod.CREDIT_CARD);
+        Payment pSameRentalSecondPayment = new Payment("PAY-005", pInside.rental(), 500.00, targetDate, PaymentMethod.CREDIT_CARD);
+        Payment pAbove = createPayment("PAY-004", "CE7592BD", "DL333333", "Ukrainka", 2000.01, LocalDate.of(2026, 6, 4), PaymentMethod.ONLINE);
+
+        paymentRepo.addAll(List.of(pBelow, pMinBoundary, pInside, pSameRentalSecondPayment, pAbove));
+
+        List<Payment> byLicense = paymentRepo.findByCustomerDrivingLicense(" dl111111 ");
+        assertEquals(3, byLicense.size());
+        assertTrue(byLicense.containsAll(List.of(pBelow, pInside, pSameRentalSecondPayment)));
+
+        List<Payment> inRange = paymentRepo.findByAmountRange(1000.0, 2000.0);
+        assertEquals(2, inRange.size());
+        assertTrue(inRange.containsAll(List.of(pMinBoundary, pInside)));
+        assertFalse(inRange.contains(pBelow));
+        assertFalse(inRange.contains(pAbove));
+
+        List<Rental> creditCardRentalsOnDate = paymentRepo.findRentalsByPaymentMethodAndDate(PaymentMethod.CREDIT_CARD, targetDate);
+        assertEquals(1, creditCardRentalsOnDate.size());
+        assertEquals(List.of(pInside.rental()), creditCardRentalsOnDate);
+        assertFalse(creditCardRentalsOnDate.contains(pBelow.rental()));
+        assertFalse(creditCardRentalsOnDate.contains(pMinBoundary.rental()));
+    }
+
+    @Test
+    @DisplayName("Should return Optional.empty when single-object search finds no match")
+    void shouldReturnOptionalEmptyWhenSingleObjectSearchHasNoMatch() {
+        CarRepository carRepo = new CarRepository();
+        Car rentedSkoda = Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED);
+        Car availableToyota = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+        carRepo.addAll(List.of(rentedSkoda, availableToyota));
+
+        assertEquals(Optional.empty(), carRepo.findFirstAvailableByModel("Lamborghini"));
+        assertEquals(Optional.empty(), carRepo.findFirstAvailableByModel("Skoda"));
+        assertEquals(Optional.of(availableToyota), carRepo.findFirstAvailableByModel("Toyota"));
+
+        PaymentRepository paymentRepo = new PaymentRepository();
+        Payment p1 = createPayment("PAY-001", "AA1234BC", "DL111111", "Shevchenko", 1500.0, LocalDate.of(2026, 6, 1), PaymentMethod.CASH);
+        paymentRepo.add(p1);
+
+        assertEquals(Optional.empty(), paymentRepo.findByPaymentId("PAY-999"));
+        assertEquals(Optional.of(p1), paymentRepo.findByPaymentId("pay-001"));
+    }
+
+    @Test
+    @DisplayName("Should group items with expected group count and group sizes using groupingBy")
+    void shouldGroupItemsWithExpectedGroupCountAndGroupSize() {
+        CarRepository carRepo = new CarRepository();
+        carRepo.addAll(List.of(
+            Car.of("AA1234BC", "Toyota RAV4", 2021, 40000, CarStatus.AVAILABLE),
+            Car.of("CE7592BD", "Toyota Camry", 2022, 20000, CarStatus.AVAILABLE),
+            Car.of("BH7890OE", "Hyundai Tucson", 2023, 30000, CarStatus.AVAILABLE),
+            Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED),
+            Car.of("AM2345TT", "Ford Focus", 2018, 180000, CarStatus.RENTED),
+            Car.of("BC9012EX", "Volkswagen Golf", 2022, 28500, CarStatus.MAINTENANCE)
+        ));
+
+        Map<CarStatus, List<Car>> groupedCars = carRepo.groupByStatus();
+        assertEquals(3, groupedCars.size());
+        assertEquals(3, groupedCars.get(CarStatus.AVAILABLE).size());
+        assertEquals(2, groupedCars.get(CarStatus.RENTED).size());
+        assertEquals(1, groupedCars.get(CarStatus.MAINTENANCE).size());
+
+        Map<CarStatus, Double> avgMileage = carRepo.averageMileageByStatus();
+        assertEquals(30000.0, avgMileage.get(CarStatus.AVAILABLE), 0.001);
+        assertEquals(150000.0, avgMileage.get(CarStatus.RENTED), 0.001);
+
+        PaymentRepository paymentRepo = new PaymentRepository();
+        paymentRepo.addAll(List.of(
+            createPayment("PAY-001", "AA1234BC", "DL111111", "Shevchenko", 1000.0, LocalDate.of(2026, 6, 1), PaymentMethod.CREDIT_CARD),
+            createPayment("PAY-002", "BC9012EX", "DL222222", "Franko", 1200.0, LocalDate.of(2026, 6, 2), PaymentMethod.CREDIT_CARD),
+            createPayment("PAY-003", "KA5678CB", "DL333333", "Ukrainka", 800.0, LocalDate.of(2026, 6, 3), PaymentMethod.CASH)
+        ));
+
+        Map<PaymentMethod, List<Payment>> groupedPayments = paymentRepo.groupByMethod();
+        assertEquals(2, groupedPayments.size());
+        assertEquals(2, groupedPayments.get(PaymentMethod.CREDIT_CARD).size());
+        assertEquals(1, groupedPayments.get(PaymentMethod.CASH).size());
+
+        Map<PaymentMethod, Long> counts = paymentRepo.countByMethod();
+        assertEquals(2L, counts.get(PaymentMethod.CREDIT_CARD));
+        assertEquals(1L, counts.get(PaymentMethod.CASH));
+    }
+
+    @Test
+    @DisplayName("Should return meaningful values without throwing when aggregating empty repositories")
+    void shouldReturnMeaningfulValuesWhenAggregatingEmptyRepositories() {
+        CarRepository emptyCarRepo = new CarRepository();
+        assertEquals(0, emptyCarRepo.totalMileage());
+        assertTrue(emptyCarRepo.groupByStatus().isEmpty());
+        assertTrue(emptyCarRepo.averageMileageByStatus().isEmpty());
+
+        PaymentRepository emptyPaymentRepo = new PaymentRepository();
+        assertEquals(0.0, emptyPaymentRepo.totalPaymentAmount(), 0.0001);
+        assertTrue(emptyPaymentRepo.groupByMethod().isEmpty());
+        assertTrue(emptyPaymentRepo.countByMethod().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Should throw IllegalStateException when reusing an already consumed stream")
+    void shouldThrowIllegalStateExceptionWhenReusingConsumedStream() {
+        CarRepository carRepo = new CarRepository();
+        carRepo.add(Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE));
+        carRepo.add(Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED));
+
+        Stream<Car> stream = carRepo.stream();
+        long count = stream.count();
+        assertEquals(2L, count);
+
+        assertThrows(IllegalStateException.class, stream::toList);
     }
 }
