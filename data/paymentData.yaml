@@ -1,0 +1,351 @@
+- paymentId: PAY-001
+  rental:
+    car:
+      licensePlate: AA1234BC
+      model: Toyota RAV4
+      year: 2021
+      mileage: 45000
+      status: AVAILABLE
+    customer:
+      driverLicense: DL987654
+      firstName: Taras
+      lastName: Shevchenko
+      birthDate: 1995-08-24
+    branch:
+      name: Kyiv-Central
+      location: Kyiv, Vokzalna Square 1
+    startDate: 2026-05-01
+    endDate: 2026-05-05
+  amount: 1250.75
+  paymentDate: 2026-05-05
+  paymentMethod: CREDIT_CARD
+
+- paymentId: PAY-002
+  rental:
+    car:
+      licensePlate: KA5678CB
+      model: Skoda Octavia
+      year: 2019
+      mileage: 120000
+      status: RENTED
+    customer:
+      driverLicense: DL123456
+      firstName: Lesia
+      lastName: Ukrainka
+      birthDate: 1998-02-25
+    branch:
+      name: Lviv-Airport
+      location: Lviv, Liubinska Street 168
+    startDate: 2026-05-02
+    endDate: 2026-05-07
+  amount: 1850.50
+  paymentDate: 2026-05-07
+  paymentMethod: CASH
+
+- paymentId: PAY-003
+  rental:
+    car:
+      licensePlate: AC1122BK
+      model: Honda Civic
+      year: 2020
+      mileage: 51000
+      status: AVAILABLE
+    customer:
+      driverLicense: DL998877
+      firstName: Olena
+      lastName: Teliha
+      birthDate: 1997-07-21
+    branch:
+      name: Lutsk-Station
+      location: Lutsk, Pryvokzalnyi Square 1
+    startDate: 2026-06-20
+    endDate: 2026-06-25
+  amount: 950.00
+  paymentDate: 2026-06-18
+  paymentMethod: DEBIT_CARD
+
+- paymentId: PAY-004
+  rental:
+    car:
+      licensePlate: BC9012EX
+      model: Volkswagen Golf
+      year: 2022
+      mileage: 28500
+      status: MAINTENANCE
+    customer:
+      driverLicense: DL555777
+      firstName: Ivan
+      lastName: Franko
+      birthDate: 1990-08-27
+    branch:
+      name: Kyiv-Central
+      location: Kyiv, Vokzalna Square 1
+    startDate: 2026-05-03
+    endDate: 2026-05-06
+  amount: 980.50
+  paymentDate: 2026-05-06
+  paymentMethod: DEBIT_CARD
+
+- paymentId: PAY-005
+  rental:
+    car:
+      licensePlate: BX5566HT
+      model: Peugeot 3008
+      year: 2021
+      mileage: 41000
+      status: AVAILABLE
+    customer:
+      driverLicense: DL112299
+      firstName: Bohdan
+      lastName: Antonych
+      birthDate: 1995-10-05
+    branch:
+      name: Khmelnitsky-Center
+      location: Khmelnytskyi, Proskurivska Street 30
+    startDate: 2026-06-01
+    endDate: 2026-06-04
+  amount: -350.00
+  paymentDate: 2026-06-04
+  paymentMethod: ONLINE
+
+- paymentId: PAY-006
+  rental:
+    car:
+      licensePlate: AE3456HA
+      model: BMW 320i
+      year: 2020
+      mileage: 63000
+      status: RESERVED
+    customer:
+      driverLicense: DL334455
+      firstName: Mykhailo
+      lastName: Kotsiubynskyi
+      birthDate: 1998-09-17
+    branch:
+      name: Dnipro-Center
+      location: Dnipro, Dmytra Yavornytskoho Ave 50
+    startDate: 2026-05-08
+    endDate: 2026-05-12
+  amount: 2100.00
+  paymentDate: 2026-05-12
+  paymentMethod: CREDIT_CARD
+
+- paymentId: PAY-007
+  rental:
+    car:
+      licensePlate: BH7890OE
+      model: Hyndai Tucson
+      year: 2023
+      mileage: 15200
+      status: AVAILABLE
+    customer:
+      driverLicense: DL778899
+      firstName: Olha
+      lastName: Kobylianska
+      birthDate: 1993-11-27
+    branch:
+      name: Odesa-Port
+      location: Odesa, Prymorska Street 6
+    startDate: 2026-05-10
+    endDate: 2026-05-14
+  amount: 1640.00
+  paymentDate: 2026-05-14
+  paymentMethod: ONLINE
+
+- paymentId: PAY-008
+  rental:
+    car:
+      licensePlate: AX6789KM
+      model: Renault Megane
+      year: 2021
+      mileage: 89000
+      status: AVAILABLE
+    customer:
+      driverLicense: DL221100
+      firstName: Hryhorii
+      lastName: Skovoroda
+      birthDate: 1985-12-03
+    branch:
+      name: Kharkiv-North
+      location: Kharkiv, Nauky Ave 14
+    startDate: 2026-05-11
+    endDate: 2026-05-16
+  amount: 1420.25
+  paymentDate: 2026-05-16
+  paymentMethod: CASH
+
+- paymentId: PAY-009
+  rental:
+    car:
+      licensePlate: AO7788CM
+      model: Nissan Qashqai
+      year: 2022
+      mileage: 32000
+      status: AVAILABLE
+    customer:
+      driverLicense: DL332211
+      firstName: Yevhen
+      lastName: Pluzhnyk
+      birthDate: 1994-12-26
+    branch:
+      name: Uzhhorod-West
+      location: Uzhhorod, Korzo Street 10
+    startDate: 2026-06-05
+    endDate: 2026-06-09
+  amount: 1100.00
+  paymentDate: 2026-06-09
+  paymentMethod: null
+
+- paymentId: PAY-010
+  rental:
+    car:
+      licensePlate: CE7592BD
+      model: Toyota Camry
+      year: 2021
+      mileage: 18000
+      status: AVAILABLE
+    customer:
+      driverLicense: DL665544
+      firstName: Vasyl
+      lastName: Stus
+      birthDate: 1992-01-06
+    branch:
+      name: Lviv-Airport
+      location: Lviv, Liubinska Street 168
+    startDate: 2026-05-12
+    endDate: 2026-05-18
+  amount: 2450.00
+  paymentDate: 2026-05-18
+  paymentMethod: CREDIT_CARD
+
+- paymentId: PAY-011
+  rental:
+    car:
+      licensePlate: AN2345TT
+      model: Ford Focus
+      year: 2018
+      mileage: 175000
+      status: RENTED
+    customer:
+      driverLicense: DL443322
+      firstName: Lina
+      lastName: Kostenko
+      birthDate: 1993-03-19
+    branch:
+      name: Kyiv-LeftBank
+      location: Kyiv, Brovarskyi Ave 15
+    startDate: 2026-05-15
+    endDate: 2026-05-20
+  amount: 1320.80
+  paymentDate: 2026-05-20
+  paymentMethod: DEBIT_CARD
+
+- paymentId: PAY-012
+  rental:
+    car:
+      licensePlate: BK4567AO
+      model: Mazda CX-5
+      year: 2022
+      mileage: 34100
+      status: AVAILABLE
+    customer:
+      driverLicense: DL889900
+      firstName: Maksym
+      lastName: Rylskyi
+      birthDate: 1996-03-19
+    branch:
+      name: Rivne-Central
+      location: Rivne, Soborna Street 112
+    startDate: 2026-05-19
+    endDate: 2026-05-23
+  amount: 1790.00
+  paymentDate: 2026-05-23
+  paymentMethod: ONLINE
+
+- paymentId: ""
+  rental:
+    car:
+      licensePlate: AI9900EM
+      model: Volkswagen Passat
+      year: 2019
+      mileage: 98000
+      status: RENTED
+    customer:
+      driverLicense: DL774411
+      firstName: Kateryna
+      lastName: Bilokur
+      birthDate: 1989-12-07
+    branch:
+      name: Kyiv-Central
+      location: Kyiv, Vokzalna Square 1
+    startDate: 2026-06-10
+    endDate: 2026-06-14
+  amount: 1500.00
+  paymentDate: 2026-06-14
+  paymentMethod: CREDIT_CARD
+
+- paymentId: PAY-001
+  rental:
+    car:
+      licensePlate: AA1234BC
+      model: Toyota RAV4
+      year: 2021
+      mileage: 45000
+      status: AVAILABLE
+    customer:
+      driverLicense: DL987654
+      firstName: Taras
+      lastName: Shevchenko
+      birthDate: 1995-08-24
+    branch:
+      name: Kyiv-Central
+      location: Kyiv, Vokzalna Square 1
+    startDate: 2026-05-01
+    endDate: 2026-05-05
+  amount: 1250.75
+  paymentDate: 2026-05-05
+  paymentMethod: CREDIT_CARD
+
+- paymentId: PAY-013
+  rental:
+    car:
+      licensePlate: AT8901EP
+      model: Audi Q5
+      year: 2024
+      mileage: 9800
+      status: RESERVED
+    customer:
+      driverLicense: DL102938
+      firstName: Solomiia
+      lastName: Krushelnytska
+      birthDate: 2001-09-23
+    branch:
+      name: Ivano-Frankivsk-Hub
+      location: Ivano-Frankivsk, Nezalezhnosti Street 44
+    startDate: 2026-05-21
+    endDate: 2026-05-25
+  amount: 2890.00
+  paymentDate: 2026-05-25
+  paymentMethod: CREDIT_CARD
+
+- paymentId: PAY-014
+  rental:
+    car:
+      licensePlate: AB3210CX
+      model: Kia Sportage
+      year: 2020
+      mileage: 72400
+      status: AVAILABLE
+    customer:
+      driverLicense: DL564739
+      firstName: Mykola
+      lastName: Lysenko
+      birthDate: 1991-03-22
+    branch:
+      name: Vinnytsia-Center
+      location: Vinnytsia, Soborna Street 72
+    startDate: 2026-05-23
+    endDate: 2026-05-29
+  amount: 1960.40
+  paymentDate: 2026-05-29
+  paymentMethod: CASH

@@ -1,5 +1,6 @@
 package ua.rental;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -7,6 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,12 +19,26 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
+import jakarta.validation.constraints.NotNull;
 
 import ua.rental.exception.DuplicateIdentityException;
 import ua.rental.exception.InvalidDataException;
@@ -34,10 +53,30 @@ import ua.rental.repository.CarRepository;
 import ua.rental.repository.GenericRepository;
 import ua.rental.repository.PaymentRepository;
 import ua.rental.repository.SortOrder;
+import ua.rental.storage.DataFormat;
+import ua.rental.storage.DataLoader;
+import ua.rental.storage.FileStorage;
+import ua.rental.storage.LoadResult;
 import ua.rental.util.CarLoader;
 import ua.rental.util.RentalUtils;
+import ua.rental.validator.ValidPaymentDate;
 
 class RentalTest {
+    private static ValidatorFactory validatorFactory;
+    private static Validator validator;
+
+    @BeforeAll
+    static void setUpValidator() {
+        validatorFactory = Validation.buildDefaultValidatorFactory();
+        validator = validatorFactory.getValidator();
+    }
+
+    @AfterAll
+    static void tearDownValidator() {
+        if (validatorFactory != null) {
+            validatorFactory.close();
+        }
+    }
     @Test
     @DisplayName("Should create Car successfully with valid parameters")
     void shouldCreateCar() {
@@ -504,5 +543,330 @@ class RentalTest {
         assertEquals(2L, count);
 
         assertThrows(IllegalStateException.class, stream::toList);
+    }
+
+    private static Rental createSampleRental(LocalDate startDate, LocalDate endDate) {
+        Car car = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+        Customer customer = new Customer("DL987654", "Taras", "Shevchenko", LocalDate.of(1995, 8, 24));
+        Branch branch = new Branch("Kyiv-Central", "Kyiv, Vokzalna Square 1");
+        return Rental.of(car, customer, branch, startDate, endDate);
+    }
+
+    @Test
+    @DisplayName("Should save and load an equal list of objects in JSON format")
+    void shouldSaveAndLoadEqualListInJson(@TempDir Path tempDir) throws IOException {
+        Path jsonFile = tempDir.resolve("cars.json");
+        FileStorage<Car> storage = new FileStorage<>(Car.class);
+        List<Car> expected = List.of(
+            Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE),
+            Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED),
+            Car.of("BC9012EX", "Volkswagen Golf", 2022, 28500, CarStatus.MAINTENANCE)
+        );
+
+        storage.save(jsonFile, expected);
+        List<Car> loaded = storage.load(jsonFile);
+
+        assertEquals(expected, loaded);
+        assertEquals(expected.get(1).getModel(), loaded.get(1).getModel());
+        assertEquals(expected.get(1).getYear(), loaded.get(1).getYear());
+        assertEquals(expected.get(1).getMileage(), loaded.get(1).getMileage());
+        assertEquals(expected.get(1).getStatus(), loaded.get(1).getStatus());
+    }
+
+    @Test
+    @DisplayName("Should save and load an equal list of objects in YAML format")
+    void shouldSaveAndLoadEqualListInYaml(@TempDir Path tempDir) throws IOException {
+        Path yamlFile = tempDir.resolve("payments.yaml");
+        FileStorage<Payment> storage = new FileStorage<>(Payment.class);
+        LocalDate baseDate = LocalDate.now().minusDays(10);
+        List<Payment> expected = List.of(
+            createPayment("PAY-001", "AA1234BC", "DL111111", "Shevchenko", 1250.75, baseDate, PaymentMethod.CREDIT_CARD),
+            createPayment("PAY-002", "KA5678CB", "DL222222", "Franko", 1850.50, baseDate.plusDays(1), PaymentMethod.CASH)
+        );
+
+        storage.save(yamlFile, expected);
+        List<Payment> loaded = storage.load(yamlFile);
+
+        assertEquals(expected, loaded);
+    }
+
+    @Test
+    @DisplayName("Should write LocalDate fields as ISO strings in saved JSON and YAML files")
+    void shouldWriteDatesAsIsoStringsInSavedFiles(@TempDir Path tempDir) throws IOException {
+        Path jsonFile = tempDir.resolve("payments.json");
+        Path yamlFile = tempDir.resolve("payments.yml");
+        FileStorage<Payment> storage = new FileStorage<>(Payment.class);
+        LocalDate paymentDate = LocalDate.of(2025, 11, 2);
+        Payment payment = createPayment("PAY-ISO", "AA1234BC", "DL111111", "Shevchenko", 1500.0, paymentDate, PaymentMethod.ONLINE);
+
+        storage.save(jsonFile, List.of(payment));
+        storage.save(yamlFile, List.of(payment));
+
+        String jsonContent = Files.readString(jsonFile);
+        String yamlContent = Files.readString(yamlFile);
+
+        assertTrue(jsonContent.contains("\"2025-11-02\""));
+        assertFalse(jsonContent.contains("[ 2025, 11, 2 ]"));
+        assertFalse(jsonContent.contains("[2025,11,2]"));
+
+        assertTrue(yamlContent.contains("2025-11-02"));
+        assertFalse(yamlContent.contains("- 2025\n"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"data.txt", "data.xml", "data.csv", "noextension"})
+    @DisplayName("Should throw IllegalArgumentException for unsupported file extensions")
+    void shouldThrowForUnsupportedFileExtension(String fileName, @TempDir Path tempDir) {
+        Path unsupportedFile = tempDir.resolve(fileName);
+        FileStorage<Car> storage = new FileStorage<>(Car.class);
+
+        assertThrows(IllegalArgumentException.class, () -> DataFormat.fromPath(unsupportedFile));
+        assertThrows(IllegalArgumentException.class, () -> storage.load(unsupportedFile));
+        assertThrows(IllegalArgumentException.class, () -> storage.save(unsupportedFile, List.of()));
+    }
+
+    static Stream<Arguments> invalidCarsForStandardAnnotations() {
+        return Stream.of(
+            Arguments.of(Car.of("", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE), "licensePlate"),
+            Arguments.of(Car.of("   ", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE), "licensePlate"),
+            Arguments.of(Car.of("AA1234BC", "", 2021, 45000, CarStatus.AVAILABLE), "model"),
+            Arguments.of(Car.of("AA1234BC", "Toyota RAV4", 1899, 45000, CarStatus.AVAILABLE), "year"),
+            Arguments.of(Car.of("AA1234BC", "Toyota RAV4", 2027, 45000, CarStatus.AVAILABLE), "year"),
+            Arguments.of(Car.of("AA1234BC", "Toyota RAV4", 2021, -1, CarStatus.AVAILABLE), "mileage"),
+            Arguments.of(Car.of("AA1234BC", "Toyota RAV4", 2021, 2_000_001, CarStatus.AVAILABLE), "mileage"),
+            Arguments.of(Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, null), "status")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidCarsForStandardAnnotations")
+    @DisplayName("Should report expected field violation for each standard annotation on Car")
+    void shouldCatchInvalidValuesWithStandardAnnotationsOnCar(Car invalidCar, String expectedField) {
+        Set<ConstraintViolation<Car>> violations = validator.validate(invalidCar);
+
+        assertFalse(violations.isEmpty());
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals(expectedField)));
+    }
+
+    static Stream<Arguments> invalidPaymentsForStandardAnnotations() {
+        LocalDate start = LocalDate.now().minusDays(5);
+        LocalDate end = LocalDate.now().minusDays(1);
+        Rental rental = createSampleRental(start, end);
+        return Stream.of(
+            Arguments.of(new Payment("", rental, 1000.0, end, PaymentMethod.CASH), "paymentId"),
+            Arguments.of(new Payment("PAY-001", null, 1000.0, end, PaymentMethod.CASH), "rental"),
+            Arguments.of(new Payment("PAY-001", rental, 0.0, end, PaymentMethod.CASH), "amount"),
+            Arguments.of(new Payment("PAY-001", rental, -100.0, end, PaymentMethod.CASH), "amount"),
+            Arguments.of(new Payment("PAY-001", rental, 1000.0, null, PaymentMethod.CASH), "paymentDate"),
+            Arguments.of(new Payment("PAY-001", rental, 1000.0, LocalDate.now().plusDays(2), PaymentMethod.CASH), "paymentDate"),
+            Arguments.of(new Payment("PAY-001", rental, 1000.0, end, null), "paymentMethod")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidPaymentsForStandardAnnotations")
+    @DisplayName("Should report expected field violation for each standard annotation on Payment")
+    void shouldCatchInvalidValuesWithStandardAnnotationsOnPayment(Payment invalidPayment, String expectedField) {
+        Set<ConstraintViolation<Payment>> violations = validator.validate(invalidPayment);
+
+        assertFalse(violations.isEmpty());
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals(expectedField)));
+    }
+
+    @Test
+    @DisplayName("Should pass custom ValidPaymentDate annotation for valid date and fail when payment is before rental start")
+    void shouldValidateCustomValidPaymentDateAnnotation() {
+        LocalDate start = LocalDate.now().minusDays(5);
+        LocalDate end = LocalDate.now().minusDays(1);
+        Rental rental = createSampleRental(start, end);
+
+        Payment validSameDay = new Payment("PAY-OK-1", rental, 1200.0, start, PaymentMethod.CREDIT_CARD);
+        Payment validAfterStart = new Payment("PAY-OK-2", rental, 1200.0, end, PaymentMethod.CREDIT_CARD);
+        Payment invalidBeforeStart = new Payment("PAY-BAD", rental, 1200.0, start.minusDays(1), PaymentMethod.CREDIT_CARD);
+
+        assertTrue(validator.validate(validSameDay).isEmpty());
+        assertTrue(validator.validate(validAfterStart).isEmpty());
+
+        Set<ConstraintViolation<Payment>> violations = validator.validate(invalidBeforeStart);
+        assertFalse(violations.isEmpty());
+        assertTrue(violations.stream().anyMatch(
+            v -> v.getConstraintDescriptor().getAnnotation().annotationType().equals(ValidPaymentDate.class)
+        ));
+    }
+
+    @Test
+    @DisplayName("Should add only valid records to repository and report all rejected records in LoadResult")
+    void shouldLoadOnlyValidRecordsAndReportRejectedCount(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("mixed-cars.json");
+        FileStorage<Car> storage = new FileStorage<>(Car.class);
+        List<Car> records = List.of(
+            Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE),
+            Car.of("", "Honda Civic", 1880, -100, null),
+            Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED),
+            Car.of("BC2222BB", "Mazda 6", 2019, 75000, null)
+        );
+        storage.save(file, records);
+
+        CarRepository repo = new CarRepository();
+        DataLoader loader = new DataLoader(validator);
+        LoadResult result = loader.load(file, Car.class, repo);
+
+        assertEquals(4, result.readCount());
+        assertEquals(2, result.addedCount());
+        assertEquals(2, result.rejected().size());
+        assertEquals(2, repo.size());
+        assertTrue(repo.findByIdentity("AA1234BC").isPresent());
+        assertTrue(repo.findByIdentity("KA5678CB").isPresent());
+        String multiViolationEntry = result.rejected().get(0);
+        assertTrue(multiViolationEntry.contains("licensePlate"));
+        assertTrue(multiViolationEntry.contains("year"));
+        assertTrue(multiViolationEntry.contains("mileage"));
+        assertTrue(multiViolationEntry.contains("status"));
+    }
+
+    @Test
+    @DisplayName("Should place duplicate identity into rejected list instead of throwing an exception")
+    void shouldRejectDuplicateIdentityWithoutThrowing(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("duplicates.json");
+        FileStorage<Car> storage = new FileStorage<>(Car.class);
+        List<Car> records = List.of(
+            Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE),
+            Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE),
+            Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED)
+        );
+        storage.save(file, records);
+
+        CarRepository repo = new CarRepository();
+        DataLoader loader = new DataLoader(validator);
+        LoadResult result = assertDoesNotThrow(() -> loader.load(file, Car.class, repo));
+
+        assertEquals(3, result.readCount());
+        assertEquals(2, result.addedCount());
+        assertEquals(1, result.rejected().size());
+        assertEquals(2, repo.size());
+        assertTrue(result.rejected().get(0).contains("#2"));
+    }
+
+    @Test
+    @DisplayName("Should not crash on syntactically broken or missing files and continue loading valid files")
+    void shouldHandleBrokenAndMissingFilesWithoutCrashing(@TempDir Path tempDir) throws IOException {
+        Path brokenFile = tempDir.resolve("broken.json");
+        Files.writeString(brokenFile, "[ { \"licensePlate\": \"AA1234BC\" } { \"licensePlate\": \"KA5678CB\" } ]");
+        Path missingFile = tempDir.resolve("does-not-exist.json");
+        Path validFile = tempDir.resolve("valid.json");
+        new FileStorage<>(Car.class).save(validFile, List.of(
+            Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE)
+        ));
+
+        CarRepository repo = new CarRepository();
+        DataLoader loader = new DataLoader(validator);
+
+        LoadResult brokenResult = assertDoesNotThrow(() -> loader.load(brokenFile, Car.class, repo));
+        assertEquals(0, brokenResult.readCount());
+        assertEquals(0, brokenResult.addedCount());
+        assertEquals(1, brokenResult.rejected().size());
+
+        LoadResult missingResult = assertDoesNotThrow(() -> loader.load(missingFile, Car.class, repo));
+        assertEquals(0, missingResult.readCount());
+        assertEquals(0, missingResult.addedCount());
+        assertEquals(1, missingResult.rejected().size());
+
+        LoadResult validResult = loader.load(validFile, Car.class, repo);
+        assertEquals(1, validResult.readCount());
+        assertEquals(1, validResult.addedCount());
+        assertTrue(validResult.rejected().isEmpty());
+        assertEquals(1, repo.size());
+    }
+
+    @Test
+    @DisplayName("Should throw an exception containing the key name when a required property is missing")
+    void shouldThrowExceptionWithKeyNameWhenPropertyIsMissing() {
+        Properties props = new Properties();
+        props.setProperty("data.blank", "   ");
+
+        IllegalArgumentException missingEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> Main.getRequiredPath(props, "data.missing.key")
+        );
+        assertTrue(missingEx.getMessage().contains("data.missing.key"));
+
+        IllegalArgumentException blankEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> Main.getRequiredPath(props, "data.blank")
+        );
+        assertTrue(blankEx.getMessage().contains("data.blank"));
+    }
+
+    @Test
+    @DisplayName("Should successfully parse configured cars JSON file from app.properties with valid and rejected records")
+    void shouldLoadConfiguredCarsFileFromAppProperties() throws IOException {
+        Properties config = Main.loadConfig();
+        Path carsPath = Main.getRequiredPath(config, "data.cars");
+        CarRepository repo = new CarRepository();
+        DataLoader loader = new DataLoader(validator);
+
+        LoadResult result = loader.load(carsPath, Car.class, repo);
+
+        assertTrue(result.readCount() >= 15, "Expected at least 15 records read, got: " + result.readCount());
+        assertTrue(result.addedCount() > 0, "Expected valid cars to be added, rejected: " + result.rejected());
+        assertTrue(result.rejected().size() >= 4, "Expected at least 3 invalid records plus 1 duplicate");
+    }
+
+    @Test
+    @DisplayName("Should successfully parse configured payments YAML file from app.properties with valid and rejected records")
+    void shouldLoadConfiguredPaymentsFileFromAppProperties() throws IOException {
+        Properties config = Main.loadConfig();
+        Path paymentsPath = Main.getRequiredPath(config, "data.payment");
+        PaymentRepository repo = new PaymentRepository();
+        DataLoader loader = new DataLoader(validator);
+
+        LoadResult result = loader.load(paymentsPath, Payment.class, repo);
+
+        assertTrue(result.readCount() >= 15, "Expected at least 15 records read, got: " + result.readCount());
+        assertTrue(result.addedCount() > 0, "Expected valid payments to be added");
+        assertTrue(result.rejected().size() >= 4, "Expected at least 3 invalid records plus 1 duplicate");
+    }
+
+    @Test
+    @DisplayName("Should return an unmodifiable rejected list from LoadResult")
+    void shouldReturnUnmodifiableRejectedListFromLoadResult(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("invalid.json");
+        new FileStorage<>(Car.class).save(file, List.of(
+            Car.of("", "Honda Civic", 2020, 40000, CarStatus.AVAILABLE)
+        ));
+
+        CarRepository repo = new CarRepository();
+        DataLoader loader = new DataLoader(validator);
+        LoadResult result = loader.load(file, Car.class, repo);
+
+        assertThrows(UnsupportedOperationException.class, () -> result.rejected().clear());
+
+        List<String> source = new ArrayList<>(List.of("entry-1"));
+        LoadResult direct = new LoadResult(1, 0, source);
+        source.add("entry-2");
+        assertEquals(1, direct.rejected().size());
+    }
+
+    @Test
+    @DisplayName("Should handle null licensePlate safely in Car equals and compareTo")
+    void shouldHandleNullLicensePlateSafelyInCarEqualsAndCompareTo() {
+        Car nullPlateCar = Car.of(null, "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+        Car validCar = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+
+        assertFalse(assertDoesNotThrow(() -> nullPlateCar.equals(validCar)));
+        assertDoesNotThrow(() -> nullPlateCar.compareTo(validCar));
+    }
+
+    @Test
+    @DisplayName("Should not apply NotNull annotation to primitive fields in Car")
+    void shouldNotApplyNotNullToPrimitiveFieldsInCar() {
+        for (Field field : Car.class.getDeclaredFields()) {
+            if (field.getType().isPrimitive()) {
+                assertFalse(
+                    field.isAnnotationPresent(NotNull.class),
+                    "Primitive field '" + field.getName() + "' should not be annotated with @NotNull"
+                );
+            }
+        }
     }
 }
