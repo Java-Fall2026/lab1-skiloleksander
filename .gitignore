@@ -8,3 +8,5 @@ bin/
 *.iml
 .vscode/
 .DS_Store
+
+data/cars-exported.json

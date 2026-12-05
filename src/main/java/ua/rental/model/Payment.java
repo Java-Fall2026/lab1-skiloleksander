@@ -3,21 +3,30 @@ package ua.rental.model;
 import java.time.LocalDate;
 import java.util.Comparator;
 
-import ua.rental.util.RentalUtils;
+import ua.rental.validator.ValidPaymentDate;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
+import jakarta.validation.constraints.Positive;
 
-public record Payment(String paymentId, Rental rental, double amount, LocalDate paymentDate, PaymentMethod paymentMethod) implements Comparable<Payment> {
-    public Payment {
-        RentalUtils.requireNotEmpty(paymentId, "payment id");
-        RentalUtils.requireNotNull(rental, "rental");
-        if (amount <= 0) {
-            throw new IllegalArgumentException("Amount must be greater than 0, got: " + amount);
-        }
-        if (paymentDate == null || paymentDate.isBefore(rental.startDate())) {
-            throw new IllegalArgumentException("Payment date cannot be null or before the rental start date, got: "
-                + paymentDate);
-        }
-        RentalUtils.requireNotNull(paymentMethod, "payment method");
-    }
+@ValidPaymentDate
+public record Payment(
+    @NotBlank(message = "ID платежу не може бути порожнім")
+    String paymentId,
+
+    @NotNull(message = "Оренда не може бути порожньою")
+    Rental rental,
+
+    @Positive(message = "Сума платежу має бути більшою за нуль")
+    double amount,
+
+    @NotNull(message = "Дата платежу не може бути порожньою")
+    @PastOrPresent(message = "Дата платежу не може бути в майбутньому")
+    LocalDate paymentDate,
+
+    @NotNull(message = "Спосіб оплати не може бути порожнім")
+    PaymentMethod paymentMethod) implements Comparable<Payment> {
+    public Payment {}
 
     private static final Comparator<Rental> RENTAL_COMPARATOR = Comparator
                                                                 .comparing(Rental::car)

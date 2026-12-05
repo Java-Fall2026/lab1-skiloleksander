@@ -32,9 +32,13 @@ public class CarLoader {
             }
 
             String licensePlate = parts[0].trim();
+            RentalUtils.requireNotEmpty(licensePlate, "license plate");
             String model = parts[1].trim();
+            RentalUtils.requireNotEmpty(model, "model");
             int year = Integer.parseInt(parts[2].trim());
+            RentalUtils.requireInRange(year, 1900, java.time.Year.now().getValue(), "year");
             int mileage = Integer.parseInt(parts[3].trim());
+            RentalUtils.requireInRange(mileage, 0, 2000000, "mileage");
             CarStatus status = CarStatus.valueOf(parts[4].trim());
 
             return Car.of(licensePlate, model, year, mileage, status);

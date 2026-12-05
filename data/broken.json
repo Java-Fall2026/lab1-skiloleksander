@@ -1,0 +1,100 @@
+[
+  {
+    "licensePlate": "AA1234BC",
+    "model": "Toyota RAV4",
+    "year": 2021,
+    "mileage": 45000,
+    "status": "AVAILABLE"
+  },
+  {
+    "licensePlate": "KA1111AA",
+    "model": "Nissan Qashqai",
+    "year": 2020,
+    "mileage": 40000,
+    "status": "AVAILABLE"
+  },
+  {
+    "licensePlate": "KA5678CB",
+    "model": "Skoda Octavia",
+    "year": 2019,
+    "mileage": 120000,
+    "status": "RENTED"
+  },
+  {
+    "licensePlate": "BC2222BB",
+    "model": "Mazda 6",
+    "year": 2019,
+    "mileage": 75000,
+    "status": "RESERVED"
+  },
+  {
+    "licensePlate": "BC9012EX",
+    "model": "Volkswagen Golf",
+    "year": 2022,
+    "mileage": 28500,
+    "status": "MAINTENANCE"
+  },
+  {
+    "licensePlate": "AA3333CC",
+    "model": "Peugeot 308",
+    "year": 1885,
+    "mileage": 50000,
+    "status": "AVAILABLE"
+  }
+  {
+    "licensePlate": "AE3456HA",
+    "model": "BMW 320i",
+    "year": 2020,
+    "mileage": 63000,
+    "status": "RESERVED"
+  },
+  {
+    "licensePlate": "BH4444DD",
+    "model": "Kia Sportage",
+    "year": 2022,
+    "mileage": -500,
+    "status": "RENTED"
+  },
+  {
+    "licensePlate": "BH7890OE",
+    "model": "Hyundai Tucson",
+    "year": 2023,
+    "mileage": 15200,
+    "status": "AVAILABLE"
+  },
+  {
+    "licensePlate": "AI5555EE",
+    "model": "Audi A4",
+    "year": 2021,
+    "mileage": "",
+    "status": ""
+  },
+  {
+    "licensePlate": "AA1234BC",
+    "model": "Toyota RAV4",
+    "year": 2021,
+    "mileage": 45000,
+    "status": "AVAILABLE"
+  },
+  {
+    "licensePlate": "AM2345TT",
+    "model": "Ford Focus",
+    "year": 2018,
+    "mileage": 175000,
+    "status": "RENTED"
+  },
+  {
+    "licensePlate": "",
+    "model": "Honda Civic",
+    "year": 2020,
+    "mileage": 40000,
+    "status": "AVAILABLE"
+  },
+  {
+    "licensePlate": "AX6789KM",
+    "model": "Renault Megane",
+    "year": 2021,
+    "mileage": 89000,
+    "status": "AVAILABLE"
+  }
+]
