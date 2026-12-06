@@ -10,6 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -22,11 +27,16 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,20 +44,27 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import jakarta.validation.constraints.NotNull;
 
+import ua.rental.api.ApiError;
+import ua.rental.api.ApiServer;
 import ua.rental.exception.DuplicateIdentityException;
 import ua.rental.exception.InvalidDataException;
 import ua.rental.model.Branch;
 import ua.rental.model.Car;
+import ua.rental.model.CarStats;
 import ua.rental.model.CarStatus;
 import ua.rental.model.Customer;
 import ua.rental.model.Payment;
 import ua.rental.model.PaymentMethod;
+import ua.rental.model.PaymentStats;
 import ua.rental.model.Rental;
 import ua.rental.repository.CarRepository;
 import ua.rental.repository.GenericRepository;
@@ -57,6 +74,7 @@ import ua.rental.storage.DataFormat;
 import ua.rental.storage.DataLoader;
 import ua.rental.storage.FileStorage;
 import ua.rental.storage.LoadResult;
+import ua.rental.storage.ObjectMapperFactory;
 import ua.rental.util.CarLoader;
 import ua.rental.util.RentalUtils;
 import ua.rental.validator.ValidPaymentDate;
@@ -867,6 +885,559 @@ class RentalTest {
                     "Primitive field '" + field.getName() + "' should not be annotated with @NotNull"
                 );
             }
+        }
+    }
+
+    @Test
+    @DisplayName("Should parse valid server port and throw containing key name when port property is missing or invalid")
+    void shouldParseValidPortAndThrowForMissingOrInvalidPortProperty() {
+        Properties props = new Properties();
+        props.setProperty("server.port", "8080");
+        props.setProperty("server.port.zero", "0");
+        props.setProperty("server.port.blank", "   ");
+        props.setProperty("server.port.nan", "abc");
+        props.setProperty("server.port.high", "70000");
+
+        assertEquals(8080, Main.getRequiredPort(props, "server.port"));
+        assertEquals(0, Main.getRequiredPort(props, "server.port.zero"));
+
+        IllegalArgumentException missingEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> Main.getRequiredPort(props, "server.port.missing")
+        );
+        assertTrue(missingEx.getMessage().contains("server.port.missing"));
+
+        IllegalArgumentException blankEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> Main.getRequiredPort(props, "server.port.blank")
+        );
+        assertTrue(blankEx.getMessage().contains("server.port.blank"));
+
+        IllegalArgumentException nanEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> Main.getRequiredPort(props, "server.port.nan")
+        );
+        assertTrue(nanEx.getMessage().contains("server.port.nan"));
+
+        IllegalArgumentException highEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> Main.getRequiredPort(props, "server.port.high")
+        );
+        assertTrue(highEx.getMessage().contains("server.port.high"));
+    }
+
+    @Test
+    @DisplayName("Should validate null arguments safely in GenericRepository replace, identityOf, findByIdentity, and removeByIdentity")
+    void shouldValidateNullArgumentsSafelyInGenericRepository() {
+        CarRepository repo = new CarRepository();
+        Car carWithNullPlate = Car.of(null, "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+
+        assertThrows(IllegalArgumentException.class, () -> repo.replace(null));
+        assertThrows(IllegalArgumentException.class, () -> repo.replace(carWithNullPlate));
+        assertThrows(IllegalArgumentException.class, () -> repo.identityOf(null));
+        assertEquals(Optional.empty(), assertDoesNotThrow(() -> repo.findByIdentity(null)));
+        assertFalse(assertDoesNotThrow(() -> repo.removeByIdentity(null)));
+    }
+
+    @Nested
+    @DisplayName("Lab 7 HTTP REST API tests")
+    class ApiTests {
+        private final ObjectMapper mapper = ObjectMapperFactory.createJsonMapper();
+        private CarRepository carRepository;
+        private PaymentRepository paymentRepository;
+        private ApiServer apiServer;
+        private HttpClient httpClient;
+        private String baseUrl;
+
+        @BeforeEach
+        void setUpServer() throws Exception {
+            carRepository = new CarRepository();
+            carRepository.addAll(List.of(
+                Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE),
+                Car.of("KA5678CB", "Skoda Octavia", 2019, 120000, CarStatus.RENTED),
+                Car.of("BC9012EX", "Volkswagen Golf", 2022, 28500, CarStatus.MAINTENANCE),
+                Car.of("BH7890OE", "Hyundai Tucson", 2023, 15200, CarStatus.AVAILABLE),
+                Car.of("AX6789KM", "Renault Megane", 2020, 89000, CarStatus.RESERVED)
+            ));
+
+            paymentRepository = new PaymentRepository();
+            LocalDate baseDate = LocalDate.now().minusDays(10);
+            paymentRepository.addAll(List.of(
+                createPayment("PAY-001", "AA1234BC", "DL111111", "Shevchenko", 1250.75, baseDate, PaymentMethod.CREDIT_CARD),
+                createPayment("PAY-002", "KA5678CB", "DL222222", "Franko", 1850.50, baseDate.plusDays(1), PaymentMethod.CASH),
+                createPayment("PAY-003", "BC9012EX", "DL111111", "Shevchenko", 980.00, baseDate.plusDays(2), PaymentMethod.ONLINE)
+            ));
+
+            apiServer = new ApiServer(0, carRepository, paymentRepository);
+            apiServer.start();
+            httpClient = HttpClient.newHttpClient();
+            baseUrl = "http://localhost:" + apiServer.port();
+        }
+
+        @AfterEach
+        void tearDownServer() throws Exception {
+            if (apiServer != null) {
+                apiServer.stop();
+            }
+        }
+
+        private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
+            return httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        }
+
+        private HttpRequest.Builder request(String path) {
+            return HttpRequest.newBuilder(URI.create(baseUrl + path));
+        }
+
+        @Test
+        @DisplayName("GET /api/cars should return 200, expected array length, and JSON UTF-8 Content-Type")
+        void shouldGetCarCollectionWithExpectedSizeAndJsonUtf8ContentType() throws Exception {
+            HttpResponse<String> response = send(request("/api/cars").GET().build());
+
+            assertEquals(200, response.statusCode());
+            String contentType = response.headers().firstValue("Content-Type").orElse("");
+            assertTrue(contentType.toLowerCase().contains("application/json"), "Unexpected Content-Type: " + contentType);
+            assertTrue(contentType.toLowerCase().contains("charset=utf-8"), "Expected UTF-8 charset in Content-Type: " + contentType);
+
+            List<Car> cars = mapper.readValue(response.body(), new TypeReference<List<Car>>() {});
+            assertEquals(5, cars.size());
+        }
+
+        @Test
+        @DisplayName("GET /api/cars/{id} should return 200 for existing car and 404 ApiError for missing car")
+        void shouldGetCarByIdentityAndReturnApiError404WhenMissing() throws Exception {
+            HttpResponse<String> existingResp = send(request("/api/cars/AA1234BC").GET().build());
+            assertEquals(200, existingResp.statusCode());
+            Car car = mapper.readValue(existingResp.body(), Car.class);
+            assertEquals("AA1234BC", car.getLicensePlate());
+            assertEquals("Toyota RAV4", car.getModel());
+
+            HttpResponse<String> missingResp = send(request("/api/cars/DOES-NOT-EXIST").GET().build());
+            assertEquals(404, missingResp.statusCode());
+            ApiError error = mapper.readValue(missingResp.body(), ApiError.class);
+            assertEquals(404, error.status());
+            assertEquals("Not Found", error.error());
+            assertEquals("/api/cars/DOES-NOT-EXIST", error.path());
+            assertTrue(error.violations().isEmpty());
+        }
+
+        @Test
+        @DisplayName("POST /api/cars with valid body should return 201 with Location and GET at Location should return same object")
+        void shouldPostValidCarReturn201WithLocationAndGetSameObject() throws Exception {
+            Car newCar = Car.of("KI7777EX", "Honda Accord", 2024, 5200, CarStatus.AVAILABLE);
+            String payload = mapper.writeValueAsString(newCar);
+
+            HttpResponse<String> postResp = send(
+                request("/api/cars")
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                    .build()
+            );
+
+            assertEquals(201, postResp.statusCode());
+            String location = postResp.headers().firstValue("Location").orElse("");
+            assertEquals("/api/cars/KI7777EX", location);
+
+            HttpResponse<String> getResp = send(request(location).GET().build());
+            assertEquals(200, getResp.statusCode());
+            Car fetched = mapper.readValue(getResp.body(), Car.class);
+            assertEquals(newCar, fetched);
+            assertEquals("Honda Accord", fetched.getModel());
+            assertEquals(2024, fetched.getYear());
+            assertEquals(5200, fetched.getMileage());
+            assertEquals(CarStatus.AVAILABLE, fetched.getStatus());
+        }
+
+        @Test
+        @DisplayName("POST /api/payments with invalid body should return 400 with expected violations including custom ValidPaymentDate")
+        void shouldRejectInvalidPaymentWith400AndCustomAnnotationViolation() throws Exception {
+            int initialSize = paymentRepository.size();
+            LocalDate start = LocalDate.now().minusDays(5);
+            LocalDate end = LocalDate.now().minusDays(1);
+            Rental rental = createSampleRental(start, end);
+            Payment invalidPayment = new Payment("PAY-BAD", rental, -150.0, start.minusDays(2), null);
+            String payload = mapper.writeValueAsString(invalidPayment);
+
+            HttpResponse<String> response = send(
+                request("/api/payments")
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                    .build()
+            );
+
+            assertEquals(400, response.statusCode());
+            ApiError error = mapper.readValue(response.body(), ApiError.class);
+            assertEquals(400, error.status());
+            assertEquals("Bad Request", error.error());
+            assertEquals("/api/payments", error.path());
+            assertEquals(3, error.violations().size());
+            assertTrue(error.violations().stream().anyMatch(v -> v.field().equals("amount")));
+            assertTrue(error.violations().stream().anyMatch(v -> v.field().equals("paymentMethod")));
+            assertTrue(error.violations().stream().anyMatch(v ->
+                v.field().equals("object") && v.message().contains("раніше дати початку оренди")
+            ));
+            assertEquals(initialSize, paymentRepository.size());
+        }
+
+        @Test
+        @DisplayName("POST /api/cars with duplicate identity should return 409 and keep repository size unchanged")
+        void shouldRejectDuplicateCarWith409AndKeepRepositorySizeUnchanged() throws Exception {
+            int initialSize = carRepository.size();
+            Car duplicate = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+            String payload = mapper.writeValueAsString(duplicate);
+
+            HttpResponse<String> response = send(
+                request("/api/cars")
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                    .build()
+            );
+
+            assertEquals(409, response.statusCode());
+            ApiError error = mapper.readValue(response.body(), ApiError.class);
+            assertEquals(409, error.status());
+            assertEquals("Conflict", error.error());
+            assertTrue(error.violations().isEmpty());
+            assertEquals(initialSize, carRepository.size());
+        }
+
+        @Test
+        @DisplayName("POST /api/cars with syntactically broken JSON should return 400 and not 500")
+        void shouldReturn400ForSyntacticallyBrokenJson() throws Exception {
+            HttpResponse<String> response = send(
+                request("/api/cars")
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{ \"licensePlate\": \"AA1111AA\", ", StandardCharsets.UTF_8))
+                    .build()
+            );
+
+            assertEquals(400, response.statusCode());
+            ApiError error = mapper.readValue(response.body(), ApiError.class);
+            assertEquals(400, error.status());
+            assertEquals("Bad Request", error.error());
+            assertTrue(error.violations().isEmpty());
+        }
+
+        @Test
+        @DisplayName("POST /api/cars with Content-Type text/plain should return 415")
+        void shouldReturn415ForTextPlainContentType() throws Exception {
+            HttpResponse<String> response = send(
+                request("/api/cars")
+                    .header("Content-Type", "text/plain")
+                    .POST(HttpRequest.BodyPublishers.ofString("plain text body", StandardCharsets.UTF_8))
+                    .build()
+            );
+
+            assertEquals(415, response.statusCode());
+            ApiError error = mapper.readValue(response.body(), ApiError.class);
+            assertEquals(415, error.status());
+            assertEquals("Unsupported Media Type", error.error());
+            assertTrue(error.violations().isEmpty());
+        }
+
+        @Test
+        @DisplayName("PUT /api/cars/{id} should return 200 on update, 404 when missing, and 400 on identity mismatch")
+        void shouldHandlePutForExistingMissingAndMismatchedIdentity() throws Exception {
+            Car updated = Car.of("AA1234BC", "Toyota RAV4 Hybrid", 2021, 51000, CarStatus.RENTED);
+            HttpResponse<String> updateResp = send(
+                request("/api/cars/AA1234BC")
+                    .header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(updated), StandardCharsets.UTF_8))
+                    .build()
+            );
+            assertEquals(200, updateResp.statusCode());
+
+            HttpResponse<String> getResp = send(request("/api/cars/AA1234BC").GET().build());
+            assertEquals(200, getResp.statusCode());
+            Car fetched = mapper.readValue(getResp.body(), Car.class);
+            assertEquals("Toyota RAV4 Hybrid", fetched.getModel());
+            assertEquals(51000, fetched.getMileage());
+            assertEquals(CarStatus.RENTED, fetched.getStatus());
+
+            Car missing = Car.of("ZZ9999ZZ", "Audi Q7", 2023, 10000, CarStatus.AVAILABLE);
+            HttpResponse<String> missingResp = send(
+                request("/api/cars/ZZ9999ZZ")
+                    .header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(missing), StandardCharsets.UTF_8))
+                    .build()
+            );
+            assertEquals(404, missingResp.statusCode());
+            ApiError missingError = mapper.readValue(missingResp.body(), ApiError.class);
+            assertEquals(404, missingError.status());
+            assertEquals("Not Found", missingError.error());
+
+            Car mismatched = Car.of("KA5678CB", "Skoda Octavia", 2019, 125000, CarStatus.RENTED);
+            HttpResponse<String> mismatchResp = send(
+                request("/api/cars/AA1234BC")
+                    .header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(mismatched), StandardCharsets.UTF_8))
+                    .build()
+            );
+            assertEquals(400, mismatchResp.statusCode());
+            ApiError mismatchError = mapper.readValue(mismatchResp.body(), ApiError.class);
+            assertEquals(400, mismatchError.status());
+            assertEquals("Bad Request", mismatchError.error());
+        }
+
+        @Test
+        @DisplayName("DELETE /api/cars/{id} should return 204 and subsequent GET should return 404")
+        void shouldDeleteCarWith204AndReturn404OnSubsequentGet() throws Exception {
+            HttpResponse<String> deleteResp = send(request("/api/cars/AA1234BC").DELETE().build());
+            assertEquals(204, deleteResp.statusCode());
+            assertTrue(deleteResp.body().isEmpty());
+
+            HttpResponse<String> getResp = send(request("/api/cars/AA1234BC").GET().build());
+            assertEquals(404, getResp.statusCode());
+            ApiError error = mapper.readValue(getResp.body(), ApiError.class);
+            assertEquals(404, error.status());
+            assertEquals("Not Found", error.error());
+        }
+
+        @Test
+        @DisplayName("Unsupported HTTP methods should return 405 in ApiError format")
+        void shouldReturn405ApiErrorForUnsupportedMethods() throws Exception {
+            HttpResponse<String> deleteCollectionResp = send(request("/api/cars").DELETE().build());
+            assertEquals(405, deleteCollectionResp.statusCode());
+            ApiError deleteError = mapper.readValue(deleteCollectionResp.body(), ApiError.class);
+            assertEquals(405, deleteError.status());
+            assertEquals("Method Not Allowed", deleteError.error());
+            assertTrue(deleteError.violations().isEmpty());
+
+            HttpResponse<String> patchItemResp = send(
+                request("/api/cars/AA1234BC")
+                    .header("Content-Type", "application/json")
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString("{}", StandardCharsets.UTF_8))
+                    .build()
+            );
+            assertEquals(405, patchItemResp.statusCode());
+            ApiError patchError = mapper.readValue(patchItemResp.body(), ApiError.class);
+            assertEquals(405, patchError.status());
+            assertEquals("Method Not Allowed", patchError.error());
+        }
+
+        @Test
+        @DisplayName("Sorting with order=ASC and order=DESC should return mutually reversed lists and unknown sort should return 400")
+        void shouldSortAscAndDescAsMutuallyReversedAndReturn400ForUnknownSort() throws Exception {
+            HttpResponse<String> ascResp = send(request("/api/cars?sort=mileage&order=ASC").GET().build());
+            HttpResponse<String> descResp = send(request("/api/cars?sort=mileage&order=DESC").GET().build());
+
+            assertEquals(200, ascResp.statusCode());
+            assertEquals(200, descResp.statusCode());
+
+            List<Car> asc = mapper.readValue(ascResp.body(), new TypeReference<List<Car>>() {});
+            List<Car> desc = mapper.readValue(descResp.body(), new TypeReference<List<Car>>() {});
+            assertEquals(5, asc.size());
+            assertEquals(asc, desc.reversed());
+            assertEquals(desc, asc.reversed());
+
+            HttpResponse<String> invalidSortResp = send(request("/api/cars?sort=nonExistentField").GET().build());
+            assertEquals(400, invalidSortResp.statusCode());
+            ApiError error = mapper.readValue(invalidSortResp.body(), ApiError.class);
+            assertEquals(400, error.status());
+            assertEquals("Bad Request", error.error());
+        }
+
+        @Test
+        @DisplayName("Range filtering and pagination should return expected subset and reject invalid parameters with 400")
+        void shouldFilterByRangeAndPaginateToExpectedSubset() throws Exception {
+            HttpResponse<String> response = send(
+                request("/api/cars?minYear=2020&maxYear=2022&sort=year&order=DESC&limit=2&offset=1").GET().build()
+            );
+            assertEquals(200, response.statusCode());
+
+            List<Car> subset = mapper.readValue(response.body(), new TypeReference<List<Car>>() {});
+            assertEquals(2, subset.size());
+            assertEquals("AA1234BC", subset.get(0).getLicensePlate());
+            assertEquals("AX6789KM", subset.get(1).getLicensePlate());
+
+            HttpResponse<String> badLimitResp = send(request("/api/cars?limit=-5").GET().build());
+            assertEquals(400, badLimitResp.statusCode());
+        }
+
+        @Test
+        @DisplayName("Object with Ukrainian text and spaces in identity should round-trip unchanged via POST and GET")
+        void shouldPreserveUkrainianTextAcrossPostAndGet() throws Exception {
+            Car ukrainianCar = Car.of("АА 9988 КТ", "Шкода Октавія Турбо — Київ", 2023, 12500, CarStatus.AVAILABLE);
+            String payload = mapper.writeValueAsString(ukrainianCar);
+
+            HttpResponse<String> postResp = send(
+                request("/api/cars")
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                    .build()
+            );
+            assertEquals(201, postResp.statusCode());
+            String location = postResp.headers().firstValue("Location").orElse("");
+            assertFalse(location.isBlank());
+
+            HttpResponse<String> getResp = send(request(location).GET().build());
+            assertEquals(200, getResp.statusCode());
+            Car fetched = mapper.readValue(getResp.body(), Car.class);
+            assertEquals("АА 9988 КТ", fetched.getLicensePlate());
+            assertEquals("Шкода Октавія Турбо — Київ", fetched.getModel());
+        }
+
+        @Test
+        @DisplayName("Concurrent POST requests with the same identity should produce exactly one 201 and remaining 409")
+        void shouldAllowOnlyOne201AndReturn409ForConcurrentDuplicatePosts() throws Exception {
+            int requestCount = 8;
+            int initialSize = carRepository.size();
+            Car concurrentCar = Car.of("CC1122DD", "Mazda CX-5", 2024, 1500, CarStatus.AVAILABLE);
+            String payload = mapper.writeValueAsString(concurrentCar);
+
+            CountDownLatch startGate = new CountDownLatch(1);
+            List<CompletableFuture<HttpResponse<String>>> futures = new ArrayList<>();
+
+            for (int i = 0; i < requestCount; i++) {
+                HttpRequest req = request("/api/cars")
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                    .build();
+
+                CompletableFuture<HttpResponse<String>> future = CompletableFuture.supplyAsync(() -> {
+                    try {
+                        startGate.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new RuntimeException(e);
+                    }
+                    return null;
+                }).thenCompose(ignored -> httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)));
+
+                futures.add(future);
+            }
+
+            startGate.countDown();
+            List<Integer> statuses = futures.stream().map(CompletableFuture::join).map(HttpResponse::statusCode).toList();
+
+            long createdCount = statuses.stream().filter(code -> code == 201).count();
+            long conflictCount = statuses.stream().filter(code -> code == 409).count();
+
+            assertEquals(1, createdCount, "Expected exactly one 201 Created, got statuses: " + statuses);
+            assertEquals(requestCount - 1, conflictCount, "Expected all other requests to get 409 Conflict, got statuses: " + statuses);
+            assertEquals(initialSize + 1, carRepository.size());
+            assertTrue(carRepository.findByIdentity("CC1122DD").isPresent());
+        }
+
+        @Test
+        @DisplayName("GET /api/cars/stats and unknown endpoints should return 200 CarStats and 404 ApiError respectively")
+        void shouldReturnCarStatsAnd404ApiErrorForUnknownPath() throws Exception {
+            HttpResponse<String> statsResp = send(request("/api/cars/stats").GET().build());
+            assertEquals(200, statsResp.statusCode());
+            CarStats stats = mapper.readValue(statsResp.body(), CarStats.class);
+            assertEquals(5, stats.size());
+            assertEquals(45000 + 120000 + 28500 + 15200 + 89000, stats.totalMileage());
+
+            HttpResponse<String> unknownResp = send(request("/api/unknown").GET().build());
+            assertEquals(404, unknownResp.statusCode());
+            ApiError unknownError = mapper.readValue(unknownResp.body(), ApiError.class);
+            assertEquals(404, unknownError.status());
+            assertEquals("Not Found", unknownError.error());
+
+            HttpResponse<String> extraSegmentResp = send(request("/api/cars/AA1234BC/extra").GET().build());
+            assertEquals(404, extraSegmentResp.statusCode());
+        }
+
+        // --- Bug-uncovering tests ---
+
+        @Test
+        @DisplayName("GET /api/payments and /api/payments/stats should be mapped and return 200")
+        void shouldServePaymentsCollectionAndStatsEndpoints() throws Exception {
+            HttpResponse<String> listResp = send(request("/api/payments").GET().build());
+            assertEquals(200, listResp.statusCode(), "Expected /api/payments to be mapped with leading slash in ApiServer");
+            List<Payment> payments = mapper.readValue(listResp.body(), new TypeReference<List<Payment>>() {});
+            assertEquals(3, payments.size());
+
+            HttpResponse<String> statsResp = send(request("/api/payments/stats").GET().build());
+            assertEquals(200, statsResp.statusCode());
+            PaymentStats stats = mapper.readValue(statsResp.body(), PaymentStats.class);
+            assertEquals(3, stats.size());
+        }
+
+        @Test
+        @DisplayName("Sorting by field with tied values in ASC and DESC should still return strictly reversed lists")
+        void shouldReturnMutuallyReversedListsWhenSortFieldHasTies() throws Exception {
+            carRepository.add(Car.of("AA9999ZZ", "Honda Civic", 2021, 30000, CarStatus.AVAILABLE));
+            paymentRepository.add(createPayment("PAY-004", "BH7890OE", "DL333333", "Ukrainka", 1250.75, LocalDate.now().minusDays(3), PaymentMethod.CASH));
+
+            HttpResponse<String> ascResp = send(request("/api/cars?sort=year&order=ASC").GET().build());
+            HttpResponse<String> descResp = send(request("/api/cars?sort=year&order=DESC").GET().build());
+            HttpResponse<String> ascPayResp = send(request("/api/payments?sort=amount&order=ASC").GET().build());
+            HttpResponse<String> descPayResp = send(request("/api/payments?sort=amount&order=DESC").GET().build());
+
+            assertEquals(200, ascResp.statusCode());
+            assertEquals(200, descResp.statusCode());
+            assertEquals(200, ascPayResp.statusCode());
+            assertEquals(200, descPayResp.statusCode());
+
+            List<Car> asc = mapper.readValue(ascResp.body(), new TypeReference<List<Car>>() {});
+            List<Car> desc = mapper.readValue(descResp.body(), new TypeReference<List<Car>>() {});
+            List<Payment> ascPay = mapper.readValue(ascPayResp.body(), new TypeReference<List<Payment>>() {});
+            List<Payment> descPay = mapper.readValue(descPayResp.body(), new TypeReference<List<Payment>>() {});
+            assertEquals(asc, desc.reversed(), "ASC and DESC must be mutually reversed even when multiple cars share the same year");
+            assertEquals(ascPay, descPay.reversed(), "ASC and DESC must be mutually reversed even when multiple payments share the same amount");
+        }
+
+        @Test
+        @DisplayName("DELETE and PUT on read-only endpoints should return 405 Method Not Allowed")
+        void shouldReturn405ForDeleteAndPutOnStatsEndpoint() throws Exception {
+            HttpResponse<String> deleteStatsResp = send(request("/api/cars/stats").DELETE().build());
+            assertEquals(405, deleteStatsResp.statusCode(), "DELETE /api/cars/stats should return 405 instead of 404");
+            HttpResponse<String> deleteStatsResp2 = send(request("/api/payments/stats").DELETE().build());
+            assertEquals(405, deleteStatsResp2.statusCode(), "DELETE /api/payments/stats should return 405 instead of 404");
+
+            Car car = Car.of("AA1234BC", "Toyota RAV4", 2021, 45000, CarStatus.AVAILABLE);
+            HttpResponse<String> putStatsResp = send(
+                request("/api/cars/stats")
+                    .header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(car), StandardCharsets.UTF_8))
+                    .build()
+            );
+            assertEquals(405, putStatsResp.statusCode(), "PUT /api/cars/stats should return 405 instead of 400");
+
+            Customer customer = new Customer("DL987654", "Taras", "Shevchenko", LocalDate.of(1995, 8, 24));
+            Branch branch = new Branch("Kyiv-Central", "Kyiv, Vokzalna Square 1");
+            Rental rental = Rental.of(car, customer, branch, LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 5));
+            Payment payment = new Payment("PAY-01", rental, 1250.75, LocalDate.of(2026, 5, 5), PaymentMethod.CREDIT_CARD);
+            HttpResponse<String> putStatsResp2 = send(
+                request("/api/payments/stats")
+                    .header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payment), StandardCharsets.UTF_8))
+                    .build()
+            );
+            assertEquals(405, putStatsResp2.statusCode(), "PUT /api/payments/stats should return 405 instead of 400");
+        }
+
+        @Test
+        @DisplayName("POST /api/payments should reject payment whose nested rental car fails validation")
+        void shouldRejectPaymentWithInvalidNestedCarDuringPostValidation() throws Exception {
+            int initialSize = paymentRepository.size();
+            LocalDate start = LocalDate.now().minusDays(5);
+            LocalDate end = LocalDate.now().minusDays(1);
+            Car invalidNestedCar = Car.of("AA1234BC", "Broken Car", 1800, -500, CarStatus.AVAILABLE);
+            Customer customer = new Customer("DL987654", "Taras", "Shevchenko", LocalDate.of(1995, 8, 24));
+            Branch branch = new Branch("Kyiv-Central", "Kyiv, Vokzalna Square 1");
+            Rental rentalWithInvalidCar = Rental.of(invalidNestedCar, customer, branch, start, end);
+            Payment payment = new Payment("PAY-NESTED-BAD", rentalWithInvalidCar, 1200.0, end, PaymentMethod.CASH);
+
+            HttpResponse<String> response = send(
+                request("/api/payments")
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payment), StandardCharsets.UTF_8))
+                    .build()
+            );
+
+            assertEquals(400, response.statusCode(), "Nested Car violations should be validated via @Valid on Payment.rental and Rental.car");
+            assertEquals(initialSize, paymentRepository.size());
+        }
+
+        @Test
+        @DisplayName("GET with blank order parameter should return 400 instead of silently defaulting to ASC")
+        void shouldReturn400WhenOrderQueryParameterIsBlank() throws Exception {
+            HttpResponse<String> response = send(request("/api/cars?order=").GET().build());
+            HttpResponse<String> response2 = send(request("/api/payments?order=").GET().build());
+            assertEquals(400, response.statusCode(), "Blank order parameter should be rejected with 400 rather than silently ignored");
+            assertEquals(400, response2.statusCode(), "Blank order parameter should be rejected with 400 rather than silently ignored");
         }
     }
 }
