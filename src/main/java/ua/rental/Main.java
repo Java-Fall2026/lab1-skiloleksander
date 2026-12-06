@@ -12,8 +12,8 @@ import org.slf4j.LoggerFactory;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
+import ua.rental.api.ApiServer;
 import ua.rental.model.Car;
-import ua.rental.model.CarStatus;
 import ua.rental.model.Payment;
 import ua.rental.repository.CarRepository;
 import ua.rental.repository.PaymentRepository;
@@ -23,11 +23,10 @@ import ua.rental.storage.LoadResult;
 import ua.rental.util.RentalUtils;
 
 /**
- * Main application entry point demonstrating Lab 6 features:
- * reading configuration from {@code app.properties}, loading JSON and YAML files
- * with Jakarta Validation and rejection reporting, handling a broken file without crashing,
- * modifying repository state and exporting it, reloading exported data to verify equality,
- * and three-level SLF4J logging.
+ * Main application entry point for the Car Rental REST API server.
+ * Reads server port and file paths from {@code app.properties}, loads initial
+ * repositories via {@link DataLoader}, starts {@link ApiServer}, and registers
+ * a JVM shutdown hook to stop the server and persist both repositories via {@link FileStorage}.
  */
 public class Main {
     private static final Logger log = LoggerFactory.getLogger(Main.class);
@@ -61,6 +60,36 @@ public class Main {
      * @throws IllegalArgumentException if {@code properties} is null or the key is missing or blank
      */
     public static Path getRequiredPath(Properties properties, String key) {
+        String value = getRequiredProperty(properties, key);
+        return Path.of(value);
+    }
+
+    /**
+     * Reads a required TCP port property by key.
+     *
+     * @param properties configuration properties
+     * @param key        required property key
+     * @return parsed port number in range 0..65535
+     * @throws IllegalArgumentException if the key is missing, blank, non-numeric, or out of range
+     */
+    public static int getRequiredPort(Properties properties, String key) {
+        String value = getRequiredProperty(properties, key);
+        int port;
+        try {
+            port = Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            log.error("Invalid port value '{}' for configuration key '{}'", value, key);
+            throw new IllegalArgumentException(
+                "Invalid port value for configuration key '" + key + "': " + value, e);
+        }
+        if (port < 0 || port > 65535) {
+            log.error("Port value {} for configuration key '{}' is out of range [0..65535]", port, key);
+        }
+        RentalUtils.requireInRange(port, 0, 65535, "port (" + key + ")");
+        return port;
+    }
+
+    private static String getRequiredProperty(Properties properties, String key) {
         if (properties == null) {
             log.error("Properties object cannot be null when reading key '{}'", key);
         }
@@ -74,16 +103,16 @@ public class Main {
             log.error("Missing required configuration key: '{}'", key);
             throw new IllegalArgumentException("Missing required configuration key: " + key);
         }
-        return Path.of(value.trim());
+        return value.trim();
     }
 
     /**
-     * Runs the Lab 6 demonstration scenarios.
+     * Starts the Car Rental HTTP API server using settings from {@code app.properties}.
      *
      * @param args command line arguments (not used)
      */
     public static void main(String[] args) {
-        log.info("Starting Lab 6 files, serialization, and validation demonstration");
+        log.info("Starting Car Rental REST API application");
 
         // 1. Read configuration from app.properties
         System.out.println("=== 1. Читання конфігурації з app.properties ===");
@@ -96,123 +125,96 @@ public class Main {
             return;
         }
 
+        int port = getRequiredPort(config, "server.port");
         Path carsPath = getRequiredPath(config, "data.cars");
         Path paymentsPath = getRequiredPath(config, "data.payment");
-        Path brokenPath = getRequiredPath(config, "data.broken");
-        Path exportPath = getRequiredPath(config, "data.cars.export");
+        Path carsExportPath = getRequiredPath(config, "data.cars.export");
+        Path paymentsExportPath = getRequiredPath(config, "data.payment.export");
 
+        System.out.println("Порт сервера (server.port): " + port);
         System.out.println("Шлях до файлу авто (data.cars): " + carsPath);
         System.out.println("Шлях до файлу платежів (data.payment): " + paymentsPath);
-        System.out.println("Шлях до битого файлу (data.broken): " + brokenPath);
-        System.out.println("Шлях для експорту авто (data.cars.export): " + exportPath);
+        System.out.println("Шлях для збереження авто (data.cars.export): " + carsExportPath);
+        System.out.println("Шлях для збереження платежів (data.payment.export): " + paymentsExportPath);
 
-        try {
-            getRequiredPath(config, "data.nonexistent");
-        } catch (IllegalArgumentException e) {
-            System.out.println("Перевірка відсутнього ключа конфігурації (перехоплено виключення): " + e.getMessage());
-        }
+        // 2. Load both repositories via DataLoader
+        System.out.println("\n=== 2. Завантаження даних через DataLoader ===");
+        CarRepository carRepository = new CarRepository();
+        PaymentRepository paymentRepository = new PaymentRepository();
 
         try (ValidatorFactory validatorFactory = Validation.buildDefaultValidatorFactory()) {
             Validator validator = validatorFactory.getValidator();
             DataLoader dataLoader = new DataLoader(validator);
 
-            // 2. Load both data files (JSON cars and YAML payments)
-            System.out.println("\n=== 2. Завантаження файлів даних із валідацією та відбраковкою ===");
-            CarRepository carRepo = new CarRepository();
-            LoadResult carsResult = dataLoader.load(carsPath, Car.class, carRepo);
-            printLoadReport("Автомобілі (JSON)", carsPath, carsResult);
+            LoadResult carsResult = dataLoader.load(carsPath, Car.class, carRepository);
+            printLoadSummary("Автомобілі", carsPath, carsResult);
 
-            System.out.println("Валідні авто у CarRepository (" + carRepo.size() + "):");
-            carRepo.findAll().forEach(Main::printCar);
-
-            PaymentRepository paymentRepo = new PaymentRepository();
-            LoadResult paymentsResult = dataLoader.load(paymentsPath, Payment.class, paymentRepo);
-            printLoadReport("Платежі (YAML)", paymentsPath, paymentsResult);
-
-            System.out.println("Валідні платежі у PaymentRepository (" + paymentRepo.size() + "):");
-            paymentRepo.findAll().forEach(Main::printPayment);
-
-            // 3. Attempt to load broken JSON file
-            System.out.println("\n=== 3. Спроба завантажити синтаксично битий файл ===");
-            CarRepository brokenRepo = new CarRepository();
-            LoadResult brokenResult = dataLoader.load(brokenPath, Car.class, brokenRepo);
-            printLoadReport("Битий файл (JSON)", brokenPath, brokenResult);
-            System.out.println("Програма продовжує роботу після помилки читання битого файлу.");
-
-            // 4. Modify repository contents and save to a new file
-            System.out.println("\n=== 4. Зміна вмісту CarRepository та збереження у новий файл ===");
-            List<Car> beforeModification = carRepo.findAll();
-            if (!beforeModification.isEmpty()) {
-                Car firstCar = beforeModification.get(0);
-                carRepo.removeByIdentity(firstCar.getLicensePlate());
-                System.out.println("Видалено авто з репозиторію: " + firstCar.getLicensePlate()
-                    + " (" + firstCar.getModel() + ")");
-            }
-
-            Car newCar = Car.of("KI7777EX", "Honda Accord", 2024, 5200, CarStatus.AVAILABLE);
-            carRepo.addIfAbsent(newCar);
-            System.out.println("Додано нове авто до репозиторію: " + newCar.getLicensePlate()
-                + " (" + newCar.getModel() + ", " + newCar.getYear() + " р.)");
-
-            List<Car> modifiedCars = carRepo.findAll();
-            FileStorage<Car> carStorage = new FileStorage<>(Car.class);
-            try {
-                carStorage.save(exportPath, modifiedCars);
-                System.out.println("Збережено " + modifiedCars.size() + " авто у файл: " + exportPath);
-            } catch (IOException e) {
-                log.error("Failed to save exported cars to '{}': {}", exportPath, e.getMessage(), e);
-                System.out.println("Не вдалося зберегти файл: " + e.getMessage());
-                return;
-            }
-
-            // 5. Reload saved file and verify contents match
-            System.out.println("\n=== 5. Повторне завантаження збереженого файлу ===");
-            CarRepository reloadedCarRepo = new CarRepository();
-            LoadResult reloadedResult = dataLoader.load(exportPath, Car.class, reloadedCarRepo);
-            printLoadReport("Експортовані авто (JSON)", exportPath, reloadedResult);
-
-            List<Car> reloadedCars = reloadedCarRepo.findAll();
-            boolean contentsMatch = modifiedCars.equals(reloadedCars);
-            System.out.println("Кількість авто до збереження: " + modifiedCars.size()
-                + ", після повторного завантаження: " + reloadedCars.size());
-            System.out.println("Вміст репозиторію до збереження та після повторного завантаження збігається: "
-                + contentsMatch);
-
-            // 6. Summary of SLF4J logging levels
-            System.out.println("\n=== 6. Підсумок логування трьох рівнів (INFO, WARN, ERROR) ===");
-            System.out.println("[INFO] Підсумки читання конфігурації, завантаження та збереження файлів залоговано на рівні INFO.");
-            System.out.println("[WARN] Кожен відкинутий невалідний запис та дублікат залоговано окремим рядком на рівні WARN.");
-            System.out.println("[ERROR] Помилки читання битого файлу та відсутнього ключа конфігурації залоговано на рівні ERROR.");
+            LoadResult paymentsResult = dataLoader.load(paymentsPath, Payment.class, paymentRepository);
+            printLoadSummary("Платежі", paymentsPath, paymentsResult);
         }
 
-        log.info("Lab 6 demonstration finished");
+        // 3. Start embedded Jetty server
+        System.out.println("\n=== 3. Запуск HTTP-сервера ===");
+        ApiServer apiServer = new ApiServer(port, carRepository, paymentRepository);
+        try {
+            apiServer.start();
+        } catch (Exception e) {
+            log.error("Failed to start API server: {}", e.getMessage(), e);
+            System.out.println("Помилка запуску сервера: " + e.getMessage());
+            try {
+                apiServer.stop();
+            } catch (Exception stopEx) {
+                log.error("Failed to clean up server after startup failure", stopEx);
+            }
+            return;
+        }
+
+        String baseUrl = "http://localhost:" + apiServer.port();
+        log.info("API server started at {}", baseUrl);
+        System.out.println("Сервер запущено за адресою: " + baseUrl);
+        System.out.println("Ендпоінт автомобілів: " + baseUrl + "/api/cars");
+        System.out.println("Ендпоінт платежів: " + baseUrl + "/api/payments");
+        System.out.println("Для зупинки сервера та збереження даних натисніть Ctrl+C.");
+
+        // 4. Register shutdown hook to stop server and persist both repositories
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            log.info("Shutdown signal received, stopping server and saving repositories");
+            System.out.println("\n=== Зупинка сервера та збереження даних ===");
+            try {
+                apiServer.stop();
+                System.out.println("Сервер успішно зупинено.");
+            } catch (Exception e) {
+                log.error("Error while stopping API server", e);
+                System.out.println("Помилка під час зупинки сервера: " + e.getMessage());
+            }
+
+            saveRepository("автомобілів", carsExportPath, Car.class, carRepository.findAll());
+            saveRepository("платежів", paymentsExportPath, Payment.class, paymentRepository.findAll());
+            log.info("Shutdown completed");
+        }, "api-server-shutdown"));
     }
 
-    private static void printLoadReport(String title, Path file, LoadResult result) {
-        System.out.println("\n-- " + title + " [" + file + "] --");
+    private static <T> void saveRepository(String label, Path targetPath, Class<T> type, List<T> items) {
+        FileStorage<T> storage = new FileStorage<>(type);
+        try {
+            storage.save(targetPath, items);
+            System.out.println("Збережено " + items.size() + " записів (" + label + ") у файл: " + targetPath);
+        } catch (IOException e) {
+            log.error("Failed to save {} to '{}': {}", type.getSimpleName(), targetPath, e.getMessage(), e);
+            System.out.println("Не вдалося зберегти дані (" + label + ") у " + targetPath + ": " + e.getMessage());
+        }
+    }
+
+    private static void printLoadSummary(String title, Path file, LoadResult result) {
+        System.out.println("-- " + title + " [" + file + "] --");
         System.out.println("Прочитано: " + result.readCount()
             + ", додано: " + result.addedCount()
             + ", відкинуто: " + result.rejected().size());
-        if (result.rejected().isEmpty()) {
-            System.out.println("Відкинутих записів немає.");
-        } else {
+        if (!result.rejected().isEmpty()) {
             System.out.println("Відкинуті записи:");
-            for (String rejectedEntry : result.rejected()) {
-                System.out.println("   - " + rejectedEntry);
+            for (String entry : result.rejected()) {
+                System.out.println("  - " + entry);
             }
         }
-    }
-
-    private static void printCar(Car car) {
-        System.out.println("   " + car.getLicensePlate() + " | " + car.getModel()
-            + " | " + car.getYear() + " р. | " + car.getMileage() + " км | " + car.getStatus());
-    }
-
-    private static void printPayment(Payment payment) {
-        System.out.println("   " + payment.paymentId() + " | " + payment.paymentDate()
-            + " | " + RentalUtils.formatMoney(payment.amount())
-            + " | " + payment.paymentMethod()
-            + " | клієнт: " + payment.rental().customer().lastName()
-            + " (" + payment.rental().customer().driverLicense() + ")");
     }
 }

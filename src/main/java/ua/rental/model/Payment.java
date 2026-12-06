@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 
 import ua.rental.validator.ValidPaymentDate;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
@@ -15,6 +16,7 @@ public record Payment(
     String paymentId,
 
     @NotNull(message = "Оренда не може бути порожньою")
+    @Valid 
     Rental rental,
 
     @Positive(message = "Сума платежу має бути більшою за нуль")

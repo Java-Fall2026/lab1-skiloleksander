@@ -1,0 +1,355 @@
+@baseUrl = http://localhost:8080
+
+### ============================================================================
+### CARS - CRUD, QUERY PARAMETERS, AND AGGREGATION
+### ============================================================================
+
+### 1. GET all cars (200 OK)
+GET {{baseUrl}}/api/cars
+Accept: application/json
+
+### 2. GET cars with filter, range, sorting, and pagination (200 OK)
+GET {{baseUrl}}/api/cars?model=Toyota&minYear=2020&maxYear=2024&sort=year&order=DESC&limit=5&offset=0
+Accept: application/json
+
+### 3. GET cars sorted by mileage ASC (200 OK)
+GET {{baseUrl}}/api/cars?sort=mileage&order=ASC
+Accept: application/json
+
+### 4. GET car by license plate (200 OK)
+GET {{baseUrl}}/api/cars/AA1234BC
+Accept: application/json
+
+### 5. GET car statistics aggregation (200 OK)
+GET {{baseUrl}}/api/cars/stats
+Accept: application/json
+
+### 6. POST create a valid car (201 Created + Location header)
+POST {{baseUrl}}/api/cars
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "KI7777EX",
+  "model": "Honda Accord",
+  "year": 2024,
+  "mileage": 5200,
+  "status": "AVAILABLE"
+}
+
+### 7. POST create a car with Ukrainian text (201 Created)
+POST {{baseUrl}}/api/cars
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "АА 9988 КТ",
+  "model": "Шкода Октавія Турбо",
+  "year": 2023,
+  "mileage": 12500,
+  "status": "AVAILABLE"
+}
+
+### 8. PUT update an existing car (200 OK)
+PUT {{baseUrl}}/api/cars/KI7777EX
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "KI7777EX",
+  "model": "Honda Accord Hybrid",
+  "year": 2024,
+  "mileage": 6100,
+  "status": "RENTED"
+}
+
+### 9. DELETE an existing car (204 No Content)
+DELETE {{baseUrl}}/api/cars/KI7777EX
+
+
+### ============================================================================
+### PAYMENTS - CRUD, QUERY PARAMETERS, AND AGGREGATION
+### ============================================================================
+
+### 10. GET all payments (200 OK)
+GET {{baseUrl}}/api/payments
+Accept: application/json
+
+### 11. GET payments with filter, amount range, sorting, and pagination (200 OK)
+GET {{baseUrl}}/api/payments?minAmount=1000&maxAmount=2500&sort=amount&order=DESC&limit=5&offset=0
+Accept: application/json
+
+### 12. GET payments filtered by customer driver license (200 OK)
+GET {{baseUrl}}/api/payments?driverLicense=DL987654
+Accept: application/json
+
+### 13. GET payment by ID (200 OK)
+GET {{baseUrl}}/api/payments/PAY-001
+Accept: application/json
+
+### 14. GET payment statistics aggregation (200 OK)
+GET {{baseUrl}}/api/payments/stats
+Accept: application/json
+
+### 15. POST create a valid payment (201 Created + Location header)
+POST {{baseUrl}}/api/payments
+Content-Type: application/json; charset=UTF-8
+
+{
+  "paymentId": "PAY-900",
+  "rental": {
+    "car": {
+      "licensePlate": "AA1234BC",
+      "model": "Toyota RAV4",
+      "year": 2021,
+      "mileage": 45000,
+      "status": "AVAILABLE"
+    },
+    "customer": {
+      "driverLicense": "DL987654",
+      "firstName": "Taras",
+      "lastName": "Shevchenko",
+      "birthDate": "1995-08-24"
+    },
+    "branch": {
+      "name": "Kyiv-Central",
+      "location": "Kyiv, Vokzalna Square 1"
+    },
+    "startDate": "2026-05-01",
+    "endDate": "2026-05-05"
+  },
+  "amount": 1750.50,
+  "paymentDate": "2026-05-04",
+  "paymentMethod": "ONLINE"
+}
+
+### 16. PUT update an existing payment (200 OK)
+PUT {{baseUrl}}/api/payments/PAY-900
+Content-Type: application/json; charset=UTF-8
+
+{
+  "paymentId": "PAY-900",
+  "rental": {
+    "car": {
+      "licensePlate": "AA1234BC",
+      "model": "Toyota RAV4",
+      "year": 2021,
+      "mileage": 45000,
+      "status": "AVAILABLE"
+    },
+    "customer": {
+      "driverLicense": "DL987654",
+      "firstName": "Taras",
+      "lastName": "Shevchenko",
+      "birthDate": "1995-08-24"
+    },
+    "branch": {
+      "name": "Kyiv-Central",
+      "location": "Kyiv, Vokzalna Square 1"
+    },
+    "startDate": "2026-05-01",
+    "endDate": "2026-05-05"
+  },
+  "amount": 1990.00,
+  "paymentDate": "2026-05-05",
+  "paymentMethod": "CREDIT_CARD"
+}
+
+### 17. DELETE an existing payment (204 No Content)
+DELETE {{baseUrl}}/api/payments/PAY-900
+
+
+### ============================================================================
+### ERROR SCENARIOS (400, 404, 405, 409, 415)
+### ============================================================================
+
+### 18. 400 Bad Request - Validation violations on Car
+POST {{baseUrl}}/api/cars
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "",
+  "model": "",
+  "year": 1800,
+  "mileage": -100,
+  "status": null
+}
+
+### 19. 400 Bad Request - Validation violations on Payment (including custom @ValidPaymentDate)
+POST {{baseUrl}}/api/payments
+Content-Type: application/json; charset=UTF-8
+
+{
+  "paymentId": "PAY-INVALID",
+  "rental": {
+    "car": {
+      "licensePlate": "AA1234BC",
+      "model": "Toyota RAV4",
+      "year": 2021,
+      "mileage": 45000,
+      "status": "AVAILABLE"
+    },
+    "customer": {
+      "driverLicense": "DL987654",
+      "firstName": "Taras",
+      "lastName": "Shevchenko",
+      "birthDate": "1995-08-24"
+    },
+    "branch": {
+      "name": "Kyiv-Central",
+      "location": "Kyiv, Vokzalna Square 1"
+    },
+    "startDate": "2026-05-10",
+    "endDate": "2026-05-15"
+  },
+  "amount": -50.0,
+  "paymentDate": "2026-05-01",
+  "paymentMethod": null
+}
+
+### 20. 400 Bad Request - Syntactically broken JSON
+POST {{baseUrl}}/api/cars
+Content-Type: application/json; charset=UTF-8
+
+{ "licensePlate": "AA0000AA", "model": "Broken JSON"
+
+### 21. 400 Bad Request - Unknown sort field
+GET {{baseUrl}}/api/cars?sort=unknownField
+Accept: application/json
+
+### 22. 400 Bad Request - Invalid sort order
+GET {{baseUrl}}/api/cars?sort=year&order=SIDEWAYS
+Accept: application/json
+
+### 23. 400 Bad Request - Invalid negative limit parameter
+GET {{baseUrl}}/api/cars?limit=-5
+Accept: application/json
+
+### 24. 400 Bad Request - PUT identity mismatch between path and body
+PUT {{baseUrl}}/api/cars/AA1234BC
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "KA5678CB",
+  "model": "Toyota RAV4",
+  "year": 2021,
+  "mileage": 46000,
+  "status": "AVAILABLE"
+}
+
+### 25. 404 Not Found - Missing car by identity
+GET {{baseUrl}}/api/cars/NO-SUCH-PLATE
+Accept: application/json
+
+### 26. 404 Not Found - Missing payment by identity
+GET {{baseUrl}}/api/payments/PAY-99999
+Accept: application/json
+
+### 27. 404 Not Found - Unknown endpoint path
+GET {{baseUrl}}/api/unknown
+Accept: application/json
+
+### 28. 404 Not Found - Extra path segment
+GET {{baseUrl}}/api/cars/AA1234BC/extra
+Accept: application/json
+
+### 29. 405 Method Not Allowed - DELETE on collection endpoint
+DELETE {{baseUrl}}/api/cars
+
+### 30. 405 Method Not Allowed - POST on item endpoint
+POST {{baseUrl}}/api/cars/AA1234BC
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "AA1234BC",
+  "model": "Toyota RAV4",
+  "year": 2021,
+  "mileage": 45000,
+  "status": "AVAILABLE"
+}
+
+### 31. 405 Method Not Allowed - Unsupported HTTP method PATCH
+PATCH {{baseUrl}}/api/cars/AA1234BC
+Content-Type: application/json; charset=UTF-8
+
+{}
+
+### 32. 409 Conflict - Duplicate car identity
+POST {{baseUrl}}/api/cars
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "AA1234BC",
+  "model": "Toyota RAV4",
+  "year": 2021,
+  "mileage": 45000,
+  "status": "AVAILABLE"
+}
+
+### 33. 409 Conflict - Duplicate payment identity
+POST {{baseUrl}}/api/payments
+Content-Type: application/json; charset=UTF-8
+
+{
+  "paymentId": "PAY-001",
+  "rental": {
+    "car": {
+      "licensePlate": "AA1234BC",
+      "model": "Toyota RAV4",
+      "year": 2021,
+      "mileage": 45000,
+      "status": "AVAILABLE"
+    },
+    "customer": {
+      "driverLicense": "DL987654",
+      "firstName": "Taras",
+      "lastName": "Shevchenko",
+      "birthDate": "1995-08-24"
+    },
+    "branch": {
+      "name": "Kyiv-Central",
+      "location": "Kyiv, Vokzalna Square 1"
+    },
+    "startDate": "2026-05-01",
+    "endDate": "2026-05-05"
+  },
+  "amount": 1250.75,
+  "paymentDate": "2026-05-05",
+  "paymentMethod": "CREDIT_CARD"
+}
+
+### 34. 415 Unsupported Media Type - Non-JSON Content-Type
+POST {{baseUrl}}/api/cars
+Content-Type: text/plain
+
+licensePlate=AA9999ZZ
+
+### 35. 400 Bad Request - Wrong JSON type (array instead of object)                                                                                                               
+POST {{baseUrl}}/api/cars                                                                                                                                                         
+Content-Type: application/json; charset=UTF-8                                                                                                                                     
+                                                                                                                                                                                  
+[1, 2, 3]                                                                                                                                                                         
+                                                                                                                                                                                  
+### 36. 400 Bad Request - Wrong JSON field type (string in numeric year field)
+POST {{baseUrl}}/api/cars
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "AA9999BB",
+  "model": "Toyota Corolla",
+  "year": "twenty-twenty",
+  "mileage": 10000,
+  "status": "AVAILABLE"
+}
+
+### 37. 404 Not Found - PUT for missing car ID
+PUT {{baseUrl}}/api/cars/NO-SUCH-PLATE
+Content-Type: application/json; charset=UTF-8
+
+{
+  "licensePlate": "NO-SUCH-PLATE",
+  "model": "Audi A6",
+  "year": 2022,
+  "mileage": 20000,
+  "status": "AVAILABLE"
+}
+
+### 38. 404 Not Found - DELETE for missing car ID
+DELETE {{baseUrl}}/api/cars/NO-SUCH-PLATE

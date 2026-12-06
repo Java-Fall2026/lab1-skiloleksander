@@ -9,10 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.type.CollectionType;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
 import ua.rental.util.RentalUtils;
 
@@ -29,14 +26,8 @@ public class FileStorage<T> {
         }
         RentalUtils.requireNotNull(type, "type");
         this.type = type;
-        this.jsonMapper = configure(new ObjectMapper());
-        this.yamlMapper = configure(new ObjectMapper(new YAMLFactory()));
-    }
-
-    private static ObjectMapper configure(ObjectMapper mapper) {
-        mapper.registerModule(new JavaTimeModule());
-        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        return mapper;
+        this.jsonMapper = ObjectMapperFactory.createJsonMapper();
+        this.yamlMapper = ObjectMapperFactory.createYamlMapper();
     }
 
     private ObjectMapper mapperFor(Path file) {

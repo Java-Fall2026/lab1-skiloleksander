@@ -1,7 +1,6 @@
 package ua.rental.repository;
 
 import java.util.Map;
-import java.util.LinkedHashMap;
 import java.util.List;
 
 import ua.rental.exception.DuplicateIdentityException;
@@ -9,6 +8,7 @@ import ua.rental.util.RentalUtils;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -26,33 +26,30 @@ public class GenericRepository<T> {
         RentalUtils.requireNotEmpty(name, "name");
         this.name = name;
         this.extractor = extractor;
-        this.storage = new LinkedHashMap<>();
+        this.storage = new ConcurrentHashMap<>();
     }
 
     private String getIdentity(T item) {
-        RentalUtils.requireNotNull(item, "item");
-        String identity = extractor.identityOf(item);
+        String identity = identityOf(item);
         RentalUtils.requireNotEmpty(identity, "identity");
         return identity;
     }
 
     public void add(T item) {
         String identity = getIdentity(item);
-        if (storage.containsKey(identity)) {
+        if (storage.putIfAbsent(identity, item) != null) {
             log.error("Duplicate identity '{}' in repository '{}'", identity, name);
             throw new DuplicateIdentityException("Duplicate identity " + identity + " in repository " + name);
         }
-        storage.put(identity, item);
         log.info("Item '{}' is added successfully to repository '{}'", identity, name);
     }
 
     public boolean addIfAbsent(T item) {
         String identity = getIdentity(item);
-        if (storage.containsKey(identity)) {
+        if (storage.putIfAbsent(identity, item) != null) {
             log.warn("Skipping duplicate of '{}' in repository '{}'", identity, name);
             return false;
         }
-        storage.put(identity, item);
         log.info("Item '{}' is added successfully to repository '{}'", identity, name);
         return true;
     }
@@ -65,6 +62,9 @@ public class GenericRepository<T> {
     }
 
     public boolean removeByIdentity(String identity) {
+        if (identity == null) {
+            return false;
+        }
         if (storage.remove(identity) != null) {
             log.info("Item '{}' is removed successfully from repository '{}'", identity, name);
             return true;
@@ -74,6 +74,9 @@ public class GenericRepository<T> {
     }
 
     public Optional<T> findByIdentity(String identity) {
+        if (identity == null) {
+            return Optional.empty();
+        }
         T item = storage.get(identity);
         if (item != null) {
             log.info("Item '{}' is found successfully in repository '{}'", identity, name);
@@ -128,5 +131,15 @@ public class GenericRepository<T> {
 
     public Stream<T> stream() {
         return storage.values().stream();
+    }
+
+    public boolean replace(T item) {
+        String identity = getIdentity(item);
+        return storage.replace(identity, item) != null;
+    }
+
+    public String identityOf(T item) {
+        RentalUtils.requireNotNull(item, "item");
+        return extractor.identityOf(item);
     }
 }

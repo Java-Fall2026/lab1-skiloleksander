@@ -4,7 +4,9 @@ import java.time.LocalDate;
 
 import ua.rental.util.RentalUtils;
 
-public record Rental(Car car, Customer customer, Branch branch, LocalDate startDate, LocalDate endDate) {
+import jakarta.validation.Valid;
+
+public record Rental(@Valid Car car, Customer customer, Branch branch, LocalDate startDate, LocalDate endDate) {
     public Rental {
         RentalUtils.requireNotNull(car, "car");
         RentalUtils.requireNotNull(customer, "customer");
